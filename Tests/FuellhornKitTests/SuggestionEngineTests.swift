@@ -77,6 +77,28 @@ final class SuggestionEngineTests: XCTestCase {
         DefaultSuggestionEngine().suggestions(context: context)
     }
 
+    // MARK: - Alarm-Schwelle „Wird knapp“
+
+    func testAlertThresholdNeverExceedsInterval() {
+        // Sehr kurzes Intervall (1 Tag): Schwelle bleibt selbst unter dem Intervall.
+        XCTAssertEqual(DefaultSuggestionEngine.runningOutAlertThreshold(interval: 1), 1.0, accuracy: 0.001)
+    }
+
+    func testAlertThresholdFloorForShortIntervals() {
+        // 2-Tage-Rhythmus: Untergrenze 1,5 Tage (die Hälfte, aber nie darunter).
+        XCTAssertEqual(DefaultSuggestionEngine.runningOutAlertThreshold(interval: 2), 1.5, accuracy: 0.001)
+    }
+
+    func testAlertThresholdIsHalfIntervalInBetween() {
+        // Wochen-Rhythmus: halbes Intervall.
+        XCTAssertEqual(DefaultSuggestionEngine.runningOutAlertThreshold(interval: 6), 3.0, accuracy: 0.001)
+    }
+
+    func testAlertThresholdCappedAtFiveDays() {
+        // Monats-Rhythmus: nie länger als 5 Tage Vorwarnzeit.
+        XCTAssertEqual(DefaultSuggestionEngine.runningOutAlertThreshold(interval: 30), 5.0, accuracy: 0.001)
+    }
+
     // MARK: - Reine Intervall-Helfer
 
     func testMedianIntervalUsesCalendarDays() {

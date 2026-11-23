@@ -45,10 +45,34 @@ enum Prediction {
 struct DefaultSuggestionEngine: SuggestionProviding {
     init() {}
 
-    /// Rückblickfenster: Käufe, die länger her sind als 240 Tage, ignorieren wir.
-    static let lookbackSeconds: TimeInterval = 240 * 86400
-    /// Grundnahrungsmittel ohne je einen Kauf werden nur in den ersten 21 Tagen vorgeschlagen.
-    static let stapleGraceSeconds: TimeInterval = 21 * 86400
+    /// Rückblickfenster für die Kaufhistorie (~8 Monate): Ältere Käufe verwässern
+    /// gelernte Verbrauchsmuster (Saisonalität, Umzüge, alte Gewohnheiten).
+    static let purchaseLookback: TimeInterval = 240 * 86400
+    /// Starthilfe: ein Grundnahrungsmittel aus dem Startkatalog ohne jede Historie
+    /// wird nur in den ersten 3 Wochen vorgeschlagen – danach meldet es sich nur
+    /// noch, wenn es nachweislich schon mal gekauft wurde.
+    static let stapleGracePeriod: TimeInterval = 21 * 86400
+
+    /// Dringlichkeits-Skala (0…1, höhere Werte sortieren weiter oben). Das sind
+    /// reine UI-Reihenfolge-Werte, keine Wahrscheinlichkeiten.
+    enum Urgency {
+        static let expired = 1.0                 // abgelaufen oder heute fällig
+        static let dueTomorrow = 0.95
+        static let dueIn2Days = 0.8
+        static let dueIn3Days = 0.6
+        static let emptyWithHistory = 0.9        // „Wird knapp“, Vorrat schon leer
+        static let knownStaple = 0.5             // Grundnahrungsmittel, leer, mit Historie
+        static let freshStapleWithoutHistory = 0.45 // bleibt knapp hinter dem bekannten Klassiker
+        static let dynamicFloor = 0.3            // „Wird knapp“ mit vollem Puffer (Obergrenze)
+        static let dynamicCeiling = 0.9          // „Wird knapp“ kurz vor knapp
+    }
+
+    /// Alarm-Schwelle für „Wird knapp“ in Tagen: die Hälfte des gelernten Kauf-
+    /// intervalls, aber mindestens 1,5 und nie mehr als 5 Tage. So warnt die App
+    /// bei der Wochen-Milch früh, ohne bei Monatsartikeln sechs Wochen zu poltern.
+    static func runningOutAlertThreshold(interval: Double) -> Double {
+        min(interval, min(5, max(1.5, interval * 0.5)))
+    }
 
     func suggestions(context: ModelContext) -> [Suggestion] {
         let items = (try? context.fetch(FetchDescriptor<Item>())) ?? []
@@ -87,7 +111,7 @@ struct DefaultSuggestionEngine: SuggestionProviding {
 
             let stock = stockByItem[id] ?? []
             let buys = purchasesByItem[id] ?? []
-            let recentBuys = buys.filter { now.timeIntervalSince($0.date) < Self.lookbackSeconds }
+            let recentBuys = buys.filter { now.timeIntervalSince($0.date) < Self.purchaseLookback }
 
             addExpirySuggestion(for: item, stock: stock, add: add, now: now)
             addRunningOutSuggestions(for: item, buys: recentBuys, stock: stock, add: add, now: now)
@@ -99,6 +123,8 @@ struct DefaultSuggestionEngine: SuggestionProviding {
                 if $0.urgency != $1.urgency { return $0.urgency > $1.urgency }
                 return $0.item.name.localizedCaseInsensitiveCompare($1.item.name) == .orderedAscending
             }
+            // UI-Obergrenze, keine Logik-Grenze: weil vorher nach Dringlichkeit sortiert
+            // wurde, fallen nie die dringendsten Artikel unten raus.
             .prefix(30)
             .map { $0 }
     }
@@ -120,10 +146,10 @@ struct DefaultSuggestionEngine: SuggestionProviding {
 
         let urgency: Double
         switch days {
-        case ..<1: urgency = 1.0          // abgelaufen oder heute
-        case 1: urgency = 0.95
-        case 2: urgency = 0.8
-        default: urgency = 0.6            // in 3 Tagen
+        case ..<1: urgency = Urgency.expired      // abgelaufen oder heute
+        case 1: urgency = Urgency.dueTomorrow
+        case 2: urgency = Urgency.dueIn2Days
+        default: urgency = Urgency.dueIn3Days     // in 3 Tagen
         }
         add(Suggestion(
             item: item,
@@ -162,7 +188,7 @@ struct DefaultSuggestionEngine: SuggestionProviding {
             )
 
             // Alarm-Schwelle: spätestens die Hälfte des Lernintervalls, aber nie länger als 5 Tage.
-            let threshold = min(interval, min(5, max(1.5, interval * 0.5)))
+            let threshold = Self.runningOutAlertThreshold(interval: interval)
             let daysLeft: Double
             if stockForUnit <= 0 {
                 daysLeft = 0
@@ -178,12 +204,12 @@ struct DefaultSuggestionEngine: SuggestionProviding {
             let urgency: Double
             if daysLeft <= 0 {
                 detail = "Ø alle \(Self.roundDays(interval)) Tage gekauft, zuletzt \(since) – nichts mehr im Haus"
-                urgency = 0.9
+                urgency = Urgency.emptyWithHistory
             } else {
                 let wholeDays = max(1, Int(daysLeft.rounded()))
                 let dayWord = wholeDays == 1 ? "Tag" : "Tagen"
                 detail = "Ø alle \(Self.roundDays(interval)) Tage gekauft, zuletzt \(since) – Vorrat reicht ca. \(wholeDays) \(dayWord)"
-                urgency = min(0.9, max(0.3, 1.0 - daysLeft / threshold))
+                urgency = min(Urgency.dynamicCeiling, max(Urgency.dynamicFloor, 1.0 - daysLeft / threshold))
             }
             add(Suggestion(
                 item: item,
@@ -211,17 +237,17 @@ struct DefaultSuggestionEngine: SuggestionProviding {
                 item: item,
                 kind: .outOfStockStaple,
                 detail: "Grundnahrungsmittel nicht mehr im Haus",
-                urgency: 0.5,
+                urgency: Urgency.knownStaple,
                 suggestedAmount: 1,
                 suggestedUnit: item.defaultUnit
             ))
-        } else if now.timeIntervalSince(item.createdAt) < Self.stapleGraceSeconds {
+        } else if now.timeIntervalSince(item.createdAt) < Self.stapleGracePeriod {
             // Frisch angelegter Klassiker ohne jede Historie: als Starthilfe vorschlagen.
             add(Suggestion(
                 item: item,
                 kind: .outOfStockStaple,
                 detail: "Grundnahrungsmittel nicht mehr im Haus",
-                urgency: 0.45,
+                urgency: Urgency.freshStapleWithoutHistory,
                 suggestedAmount: 1,
                 suggestedUnit: item.defaultUnit
             ))
