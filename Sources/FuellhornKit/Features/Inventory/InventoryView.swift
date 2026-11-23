@@ -21,15 +21,11 @@ struct InventoryView: View {
                 content
             }
             .navigationTitle("Vorrat")
-            .toolbar {
-                ToolbarItem(placement: .fhTrailing) {
-                    Button {
-                        showQuickAdd = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("Etwas in den Vorrat legen")
+            .overlay(alignment: .bottomTrailing) {
+                FabButton(accessibilityLabel: "Etwas in den Vorrat legen") {
+                    showQuickAdd = true
                 }
+                .padding(FH.pad)
             }
             .sheet(isPresented: $showQuickAdd) {
                 QuickAddItemSheet(destination: .inventory(zone: selectedZone))
@@ -49,7 +45,7 @@ struct InventoryView: View {
                         EmptyStateView(
                             symbol: "archivebox",
                             title: "Noch nichts im Vorrat",
-                            subtitle: "Tippe auf +, um etwas einzuräumen."
+                            subtitle: "Tippe unten auf +, um etwas einzuräumen."
                         )
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
@@ -65,6 +61,7 @@ struct InventoryView: View {
                 }
             }
             .fhInsetStyle()
+            .fhBottomScrollInset(88)
         } else {
             List {
                 ForEach(zoneGroups(in: shown)) { group in
@@ -94,6 +91,7 @@ struct InventoryView: View {
                 }
             }
             .fhInsetStyle()
+            .fhBottomScrollInset(88)
         }
     }
 

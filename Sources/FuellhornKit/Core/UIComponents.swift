@@ -88,6 +88,28 @@ struct AmountStepper: View {
     }
 }
 
+// MARK: - Schwebender Hinzufügen-Knopf
+
+/// runder "+"-Knopf unten rechts (Overlay) – ersetzt auf Tab-Seiten
+/// den früheren Plus-Knopf in der oberen Toolbar.
+struct FabButton: View {
+    var accessibilityLabel: String
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "plus")
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 56, height: 56)
+                .background(FH.accent, in: Circle())
+                .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
 // MARK: - Schnellzugriff-Fabrik
 
 /// Erzeugt das zentrale "Was brauchst du?"-Blatt.

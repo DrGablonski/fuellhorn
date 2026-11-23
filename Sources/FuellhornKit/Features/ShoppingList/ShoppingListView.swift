@@ -22,6 +22,12 @@ struct ShoppingListView: View {
                 content
             }
             .navigationTitle("Einkaufsliste")
+            .overlay(alignment: .bottomTrailing) {
+                FabButton(accessibilityLabel: "Neuer Artikel") {
+                    showQuickAdd = true
+                }
+                .padding(FH.pad)
+            }
             .toolbar {
                 ToolbarItem(placement: .fhLeading) {
                     Menu {
@@ -33,14 +39,6 @@ struct ShoppingListView: View {
                         Image(systemName: "ellipsis.circle")
                     }
                     .accessibilityLabel("Mehr")
-                }
-                ToolbarItem(placement: .fhTrailing) {
-                    Button {
-                        showQuickAdd = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("Neuer Artikel")
                 }
             }
             .sheet(isPresented: $showQuickAdd) {
@@ -162,13 +160,14 @@ struct ShoppingListView: View {
                     EmptyStateView(
                         symbol: "cart",
                         title: "Liste ist leer",
-                        subtitle: "Tippe oben auf + oder gib ein, was du brauchst."
+                        subtitle: "Gib oben ein, was du brauchst, oder tippe unten auf +."
                     )
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 }
             }
             .fhInsetStyle()
+            .fhBottomScrollInset(88)
         } else {
             List {
                 ForEach(openZoneGroups) { group in
@@ -221,6 +220,7 @@ struct ShoppingListView: View {
                 }
             }
             .fhInsetStyle()
+            .fhBottomScrollInset(88)
         }
     }
 

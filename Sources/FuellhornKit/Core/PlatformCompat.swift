@@ -27,6 +27,16 @@ extension View {
     func fhInsetStyle() -> some View { self.listStyle(.inset) }
     #endif
 
+    /// Freiraum am Listenende, damit die letzte Zeile unter einem schwebenden
+    /// Knopf hervorquillt: auf iOS echte Scroll-Ränder, auf macOS wirkungslos.
+    #if canImport(UIKit)
+    func fhBottomScrollInset(_ inset: CGFloat) -> some View {
+        contentMargins(.bottom, inset, for: .scrollContent)
+    }
+    #else
+    func fhBottomScrollInset(_ inset: CGFloat) -> some View { self }
+    #endif
+
     /// Navigations-Titelgröße: auf iOS echte Einstellung, auf macOS wirkungslos.
     #if canImport(UIKit)
     func fhTitleMode(_ mode: FHTitleMode) -> some View {
