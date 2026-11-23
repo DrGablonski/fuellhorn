@@ -33,6 +33,7 @@ targets:
       - target: FuellhornKit
     settings:
       base:
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: "Füllhorn"
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
