@@ -5,13 +5,12 @@ import SwiftData
 /// Klassiker und vergessene Grundnahrungsmittel, sortiert nach Dringlichkeit.
 struct SuggestionsView: View {
     @Environment(\.modelContext) private var context
-    @Query private var inventoryEntries: [InventoryEntry]
-    @Query private var shoppingEntries: [ShoppingEntry]
-    @Query private var purchases: [PurchaseRecord]
+    /// Engine-Ergebnis wird gecacht: berechnet wird nur beim Ansichtsaufbau und
+    /// nach Datenspeichern – nicht bei jedem Re-Render des body.
+    @State private var groups: [(key: SuggestionKind, value: [Suggestion])] = []
 
     var body: some View {
         NavigationStack {
-            let groups = groupedSuggestions
             let total = groups.reduce(0) { $0 + $1.value.count }
             Group {
                 if total == 0 {
@@ -49,13 +48,16 @@ struct SuggestionsView: View {
             }
             .navigationTitle("Vorschläge")
         }
+        .task { recompute() }
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in recompute() }
     }
 
-    /// Engine-Aufruf passiert genau dann, wenn Vorrat/Liste/Käufe sich ändern.
-    private var groupedSuggestions: [(key: SuggestionKind, value: [Suggestion])] {
+    /// Engine-Aufruf passiert genau dann, wenn Vorrat/Liste/Käufe sich ändern –
+    /// angestoßen über `ModelContext.didSave`, nicht in jedem body-Durchlauf.
+    private func recompute() {
         let all = DefaultSuggestionEngine().suggestions(context: context)
         let order: [SuggestionKind] = [.expiresSoon, .runningOut, .outOfStockStaple]
-        return order.compactMap { kind in
+        groups = order.compactMap { kind in
             let items = all.filter { $0.kind == kind }
             return items.isEmpty ? nil : (kind, items)
         }
@@ -104,7 +106,7 @@ private struct SugSuggestionRow: View {
         .contextMenu {
             Button {
                 suggestion.item.isMuted = true
-                try? context.save()
+                context.fhSave()
             } label: {
                 Label("Nicht mehr vorschlagen", systemImage: "bell.slash")
             }
