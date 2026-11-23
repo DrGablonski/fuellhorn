@@ -1,0 +1,173 @@
+import Foundation
+import SwiftData
+
+// MARK: - Lagerzonen
+
+/// Die vier (abschaltbaren) Lagerzonen der App.
+/// Reihenfolge = Anzeigereihenfolge in der UI.
+enum Zone: String, Codable, CaseIterable, Identifiable, Sendable {
+    case fridge
+    case freezer
+    case pantry
+    case household
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .fridge: return "Kühlschrank"
+        case .freezer: return "Gefrierfach"
+        case .pantry: return "Speisekammer"
+        case .household: return "Haushalt & Bad"
+        }
+    }
+
+    /// SF Symbol für die Zone.
+    var symbol: String {
+        switch self {
+        case .fridge: return "fridge.fill"
+        case .freezer: return "❄️" // Symbol-Fallback: Schneeflocke
+        case .pantry: return "basket.fill"
+        case .household: return "drop.fill"
+        }
+    }
+
+    var emoji: String {
+        switch self {
+        case .fridge: return "🥛"
+        case .freezer: return "🧊"
+        case .pantry: return "🥫"
+        case .household: return "🧴"
+        }
+    }
+}
+
+// MARK: - Modelle
+
+/// Katalog-Artikel (z. B. "Milch"). Vorrats-, Listen- und Kauf-Einträge zeigen darauf.
+@Model
+final class Item {
+    @Attribute(.unique) var name: String
+    /// Weitere Namen, unter denen der Artikel bekannt ist (Autovervollständigung).
+    var aliases: [String]
+    var defaultUnit: String
+    var preferredZone: Zone
+    var systemSymbol: String
+    /// Grundnahrungsmittel: wird vorgeschlagen, wenn gar nicht mehr im Haus.
+    var isStaple: Bool
+    /// Vom Nutzer abgewählt ("nicht mehr vorschlagen").
+    var isMuted: Bool
+    var createdAt: Date
+    var updatedAt: Date
+
+    init(
+        name: String,
+        aliases: [String] = [],
+        defaultUnit: String = "Stück",
+        preferredZone: Zone = .pantry,
+        systemSymbol: String = "cart",
+        isStaple: Bool = false,
+        isMuted: Bool = false,
+        createdAt: Date = .now
+    ) {
+        self.name = name
+        self.aliases = aliases
+        self.defaultUnit = defaultUnit
+        self.preferredZone = preferredZone
+        self.systemSymbol = systemSymbol
+        self.isStaple = isStaple
+        self.isMuted = isMuted
+        self.createdAt = createdAt
+        self.updatedAt = .now
+    }
+}
+
+/// Konkreter Vorratsbestand eines Artikels in einer Zone.
+@Model
+final class InventoryEntry {
+    var item: Item?
+    var amount: Double
+    var unit: String
+    var zone: Zone
+    var bestBefore: Date?
+    var createdAt: Date
+    var updatedAt: Date
+
+    init(
+        item: Item?,
+        amount: Double = 1,
+        unit: String = "Stück",
+        zone: Zone = .pantry,
+        bestBefore: Date? = nil,
+        createdAt: Date = .now
+    ) {
+        self.item = item
+        self.amount = amount
+        self.unit = unit
+        self.zone = zone
+        self.bestBefore = bestBefore
+        self.createdAt = createdAt
+        self.updatedAt = .now
+    }
+
+    var displayName: String { item?.name ?? "Unbekannt" }
+}
+
+/// Ein Punkt auf der Einkaufsliste.
+@Model
+final class ShoppingEntry {
+    var item: Item?
+    var amount: Double
+    var unit: String
+    var addedAt: Date
+    /// Abgehackt ("gekauft"), wartet noch darauf, ins Lager verschoben oder entfernt zu werden.
+    var isBought: Bool
+
+    init(
+        item: Item?,
+        amount: Double = 1,
+        unit: String = "Stück",
+        addedAt: Date = .now,
+        isBought: Bool = false
+    ) {
+        self.item = item
+        self.amount = amount
+        self.unit = unit
+        self.addedAt = addedAt
+        self.isBought = isBought
+    }
+
+    var displayName: String { item?.name ?? "Unbekannt" }
+    var zone: Zone { item?.preferredZone ?? .pantry }
+}
+
+/// Kaufhistorie – Grundlage für die Intervall-Prognose.
+@Model
+final class PurchaseRecord {
+    var item: Item?
+    var amount: Double
+    var unit: String
+    var zone: Zone
+    var date: Date
+
+    init(
+        item: Item?,
+        amount: Double = 1,
+        unit: String = "Stück",
+        zone: Zone = .pantry,
+        date: Date = .now
+    ) {
+        self.item = item
+        self.amount = amount
+        self.unit = unit
+        self.zone = zone
+        self.date = date
+    }
+}
+
+/// Das komplette Schema – überall identisch verwenden.
+enum FuellhornSchema {
+    static let models: [any PersistentModel.Type] = [
+        Item.self, InventoryEntry.self, ShoppingEntry.self, PurchaseRecord.self,
+    ]
+}
