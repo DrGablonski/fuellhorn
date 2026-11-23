@@ -73,6 +73,31 @@ final class SeedDataTests: XCTestCase {
         }
     }
 
+    func testRemoveDemoDataKeepsCatalogAndUserData() {
+        let context = makeContext()
+        SeedData.addDemoData(context: context)
+        XCTAssertTrue(SeedData.hasDemoData(context: context))
+
+        // Echte Nutzerdaten daneben setzen.
+        let items = (try? context.fetch(FetchDescriptor<Item>())) ?? []
+        guard let realItem = items.first else { return XCTFail("Katalog fehlt") }
+        context.insert(PurchaseRecord(item: realItem, amount: 1, unit: realItem.defaultUnit))
+        context.insert(InventoryEntry(item: realItem, amount: 2, unit: realItem.defaultUnit))
+        context.insert(ShoppingEntry(item: realItem, amount: 1, unit: realItem.defaultUnit))
+
+        SeedData.removeDemoData(context: context)
+
+        XCTAssertFalse(SeedData.hasDemoData(context: context), "Demo-Käufe müssen weg sein")
+        let purchases = (try? context.fetch(FetchDescriptor<PurchaseRecord>())) ?? []
+        XCTAssertEqual(purchases.filter { !$0.isDemoData }.count, 1, "echter Kauf bleibt erhalten")
+        let inventory = (try? context.fetch(FetchDescriptor<InventoryEntry>())) ?? []
+        XCTAssertEqual(inventory.filter { !$0.isDemoData }.count, 1, "echter Vorrat bleibt erhalten")
+        let shopping = (try? context.fetch(FetchDescriptor<ShoppingEntry>())) ?? []
+        XCTAssertEqual(shopping.filter { !$0.isDemoData }.count, 1, "echte Listeinträge bleiben erhalten")
+        let catalogAfter = (try? context.fetch(FetchDescriptor<Item>())) ?? []
+        XCTAssertGreaterThanOrEqual(catalogAfter.count, 25, "Artikel-Katalog bleibt erhalten")
+    }
+
     func testDemoDataProducesFewSuggestionsOnly() {
         let context = makeContext()
         SeedData.addDemoData(context: context)

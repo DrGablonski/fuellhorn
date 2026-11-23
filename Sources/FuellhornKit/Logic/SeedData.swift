@@ -18,7 +18,7 @@ enum SeedData {
                 isStaple: seed.staple
             ))
         }
-        try? context.save()
+        context.fhSave()
     }
 
     /// Fügt realistische Demo-Daten hinzu (Vorrat + Kaufhistorie + MHD-Fälle),
@@ -41,7 +41,8 @@ enum SeedData {
                 amount: amount,
                 unit: unitOverride ?? it.defaultUnit,
                 zone: zoneOverride ?? it.preferredZone,
-                date: date
+                date: date,
+                isDemoData: true
             ))
         }
         func stock(_ name: String, _ amount: Double, bestInDays: Int? = nil, zoneOverride: Zone? = nil) {
@@ -52,7 +53,8 @@ enum SeedData {
                 amount: amount,
                 unit: it.defaultUnit,
                 zone: zoneOverride ?? it.preferredZone,
-                bestBefore: best
+                bestBefore: best,
+                isDemoData: true
             ))
         }
 
@@ -90,10 +92,31 @@ enum SeedData {
         // Demo-Einkaufszettel, damit die Liste beim ersten Start nicht leer wirkt.
         for (name, amount) in [("Müllbeutel", 1.0), ("Küchenrolle", 2.0), ("Duschgel", 1.0)] {
             guard let it = item(name) else { continue }
-            context.insert(ShoppingEntry(item: it, amount: amount, unit: it.defaultUnit))
+            context.insert(ShoppingEntry(item: it, amount: amount, unit: it.defaultUnit, isDemoData: true))
         }
 
-        try? context.save()
+        context.fhSave()
+    }
+
+    /// Enthält der Datenspeicher Demo-Käufe (abhängig vom Demodaten-Button im „Mehr“-Tab)?
+    static func hasDemoData(context: ModelContext) -> Bool {
+        let purchases = (try? context.fetch(FetchDescriptor<PurchaseRecord>())) ?? []
+        return purchases.contains { $0.isDemoData }
+    }
+
+    /// Entfernt Demo-Käufe, Demo-Vorrat und Demo-Einkaufszettel wieder
+    /// (z. B. nach dem Ausprobieren beim Onboarding). Der Artikel-Katalog bleibt erhalten.
+    static func removeDemoData(context: ModelContext) {
+        for record in (try? context.fetch(FetchDescriptor<PurchaseRecord>())) ?? [] where record.isDemoData {
+            context.delete(record)
+        }
+        for entry in (try? context.fetch(FetchDescriptor<InventoryEntry>())) ?? [] where entry.isDemoData {
+            context.delete(entry)
+        }
+        for entry in (try? context.fetch(FetchDescriptor<ShoppingEntry>())) ?? [] where entry.isDemoData {
+            context.delete(entry)
+        }
+        context.fhSave()
     }
 
     // MARK: - Artikelkatalog

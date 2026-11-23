@@ -92,6 +92,8 @@ final class InventoryEntry {
     var bestBefore: Date?
     var createdAt: Date
     var updatedAt: Date
+    /// Nur Demo-Zwecke: Eintrag stammt aus „Demodaten laden“ und ist dort wieder löschbar.
+    var isDemoData: Bool
 
     init(
         item: Item?,
@@ -99,7 +101,8 @@ final class InventoryEntry {
         unit: String = "Stück",
         zone: Zone = .pantry,
         bestBefore: Date? = nil,
-        createdAt: Date = .now
+        createdAt: Date = .now,
+        isDemoData: Bool = false
     ) {
         self.item = item
         self.amount = amount
@@ -108,6 +111,7 @@ final class InventoryEntry {
         self.bestBefore = bestBefore
         self.createdAt = createdAt
         self.updatedAt = .now
+        self.isDemoData = isDemoData
     }
 
     var displayName: String { item?.name ?? "Unbekannt" }
@@ -122,19 +126,23 @@ final class ShoppingEntry {
     var addedAt: Date
     /// Abgehackt ("gekauft"), wartet noch darauf, ins Lager verschoben oder entfernt zu werden.
     var isBought: Bool
+    /// Nur Demo-Zwecke: Eintrag stammt aus „Demodaten laden“ und ist dort wieder löschbar.
+    var isDemoData: Bool
 
     init(
         item: Item?,
         amount: Double = 1,
         unit: String = "Stück",
         addedAt: Date = .now,
-        isBought: Bool = false
+        isBought: Bool = false,
+        isDemoData: Bool = false
     ) {
         self.item = item
         self.amount = amount
         self.unit = unit
         self.addedAt = addedAt
         self.isBought = isBought
+        self.isDemoData = isDemoData
     }
 
     var displayName: String { item?.name ?? "Unbekannt" }
@@ -149,19 +157,23 @@ final class PurchaseRecord {
     var unit: String
     var zone: Zone
     var date: Date
+    /// Nur Demo-Zwecke: Kauf stammt aus „Demodaten laden“ und ist dort wieder löschbar.
+    var isDemoData: Bool
 
     init(
         item: Item?,
         amount: Double = 1,
         unit: String = "Stück",
         zone: Zone = .pantry,
-        date: Date = .now
+        date: Date = .now,
+        isDemoData: Bool = false
     ) {
         self.item = item
         self.amount = amount
         self.unit = unit
         self.zone = zone
         self.date = date
+        self.isDemoData = isDemoData
     }
 }
 
