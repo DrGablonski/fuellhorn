@@ -257,7 +257,7 @@ struct ShoppingListView: View {
         for entry in bought {
             ListOps.stockIn(entry, context: context)
         }
-        try? context.save()
+        context.fhSave()
     }
 
     private func editBinding(for entry: ShoppingEntry) -> Binding<Bool> {
@@ -386,7 +386,7 @@ private struct ListEntryEditSheet: View {
                     Button {
                         entry.amount = amount
                         entry.unit = unit
-                        try? context.save()
+                        context.fhSave()
                         ListOps.stockIn(entry, context: context)
                         dismiss()
                     } label: {
@@ -411,7 +411,7 @@ private struct ListEntryEditSheet: View {
                     Button("Fertig") {
                         entry.amount = amount
                         entry.unit = unit
-                        try? context.save()
+                        context.fhSave()
                         dismiss()
                     }
                 }

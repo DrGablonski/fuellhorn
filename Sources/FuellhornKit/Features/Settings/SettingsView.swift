@@ -56,10 +56,12 @@ struct SettingsView: View {
     }
 
     private func deleteEverything() {
-        for model in FuellhornSchema.models {
-            try? context.delete(model: model)
+        do {
+            for model in FuellhornSchema.models { try context.delete(model: model) }
+            try context.save()
+        } catch {
+            fhStoreLog.error("Alle Daten löschen fehlgeschlagen: \(error, privacy: .public)")
         }
-        try? context.save()
         onboarded = false
     }
 }

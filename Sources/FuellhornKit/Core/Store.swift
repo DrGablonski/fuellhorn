@@ -1,10 +1,24 @@
 import Foundation
+import os
 import SwiftUI
 import SwiftData
 
 /// Zentrale Schreib-Operationen. Alle Features nutzen NUR diese Funktionen,
 /// damit Vorrat, Liste und Kaufhistorie konsistent bleiben.
 /// ⚠️ Stabile API – Signaturen nicht ändern, nur erweitern.
+
+/// Protokoll für fehlgeschlagene Schreibzugriffe (Datenverlust soll sichtbar bleiben).
+let fhStoreLog = Logger(subsystem: "de.gho.Fuellhorn", category: "Store")
+
+extension ModelContext {
+    /// Speichert und protokolliert Fehlschläge, statt sie zu verschlucken.
+    /// Verbot: `context.fhSave()` – das hat Datenverlust lautlos gemacht.
+    func fhSave() {
+        do { try save() } catch {
+            fhStoreLog.error("Speichern fehlgeschlagen: \(error, privacy: .public)")
+        }
+    }
+}
 
 // MARK: - Katalog (Artikel finden/anlegen + Autovervollständigung)
 
@@ -36,7 +50,7 @@ enum Catalog {
             isStaple: isStaple
         )
         context.insert(item)
-        try? context.save()
+        context.fhSave()
         return item
     }
 
@@ -97,12 +111,12 @@ enum Stock {
             entry.amount += amount
             entry.updatedAt = .now
             if let bestBefore { entry.bestBefore = bestBefore }
-            try? context.save()
+            context.fhSave()
             return entry
         }
         let entry = InventoryEntry(item: item, amount: amount, unit: unit, zone: zone, bestBefore: bestBefore)
         context.insert(entry)
-        try? context.save()
+        context.fhSave()
         return entry
     }
 
@@ -112,7 +126,7 @@ enum Stock {
         } else {
             entry.amount = amount
             entry.updatedAt = .now
-            try? context.save()
+            context.fhSave()
         }
     }
 
@@ -123,7 +137,7 @@ enum Stock {
 
     static func remove(_ entry: InventoryEntry, context: ModelContext) {
         context.delete(entry)
-        try? context.save()
+        context.fhSave()
     }
 }
 
@@ -143,18 +157,18 @@ enum ListOps {
         )) ?? []
         if let existing = open.first(where: { $0.item === item && $0.unit == unit }) {
             existing.amount += amount
-            try? context.save()
+            context.fhSave()
             return existing
         }
         let entry = ShoppingEntry(item: item, amount: amount, unit: unit)
         context.insert(entry)
-        try? context.save()
+        context.fhSave()
         return entry
     }
 
     static func setBought(_ entry: ShoppingEntry, _ bought: Bool, context: ModelContext) {
         entry.isBought = bought
-        try? context.save()
+        context.fhSave()
     }
 
     /// "Ins Lager": gekauftes/listiges Item wandert mit Menge/Einheit in den Vorrat
@@ -165,12 +179,12 @@ enum ListOps {
         _ = Stock.add(item: item, amount: entry.amount, unit: entry.unit, zone: targetZone, context: context)
         context.insert(PurchaseRecord(item: item, amount: entry.amount, unit: entry.unit, zone: targetZone))
         context.delete(entry)
-        try? context.save()
+        context.fhSave()
     }
 
     static func remove(_ entry: ShoppingEntry, context: ModelContext) {
         context.delete(entry)
-        try? context.save()
+        context.fhSave()
     }
 }
 

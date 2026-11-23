@@ -362,7 +362,7 @@ private struct InvEntryEditSheet: View {
         entry.bestBefore = hasBestBefore ? bestBefore : nil
         entry.updatedAt = .now
         Stock.setAmount(entry, amount: amount, context: context)
-        try? context.save()
+        context.fhSave()
         dismiss()
     }
 }
