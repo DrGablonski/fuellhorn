@@ -102,7 +102,7 @@ struct QuickAddItemSheet: View {
                 }
             }
             .navigationTitle(isInventory ? "In den Vorrat" : "Auf die Einkaufsliste")
-            .navigationBarTitleDisplayMode(.inline)
+            .fhTitleMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Abbrechen") { dismiss() }

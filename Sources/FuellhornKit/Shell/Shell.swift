@@ -19,6 +19,12 @@ public enum FuellhornStore {
     /// Startdaten anlegen (idempotent) – wird beim ersten App-Start aufgerufen.
     public static func seedIfNeeded(context: ModelContext) {
         SeedData.seedIfNeeded(context: context)
+        #if DEBUG
+        // QA-Hook: `Fuellhorn -fhRunDemo YES` legt beim Start Demodaten an.
+        if UserDefaults.standard.bool(forKey: "fhRunDemo") {
+            SeedData.addDemoData(context: context)
+        }
+        #endif
     }
 }
 
@@ -49,21 +55,42 @@ struct RootView: View {
 /// Die vier Tabs der App. Die Inhalt-Views gehören den Feature-Teams.
 struct MainTabView: View {
     var openListCount: Int = 0
+    /// QA-Hook: `Fuellhorn -fhStartTab 2` öffnet beim Start direkt Tab 2 (Vorschläge).
+    @State private var selection = UserDefaults.standard.integer(forKey: "fhStartTab")
 
     var body: some View {
-        TabView {
+        TabView(selection: $selection) {
             InventoryView()
                 .tabItem { Label("Vorrat", systemImage: "archivebox.fill") }
+                .tag(0)
 
             ShoppingListView()
                 .tabItem { Label("Liste", systemImage: "cart.fill") }
                 .badge(openListCount)
+                .tag(1)
 
             SuggestionsView()
                 .tabItem { Label("Vorschläge", systemImage: "lightbulb.fill") }
+                .tag(2)
 
             MoreView()
                 .tabItem { Label("Mehr", systemImage: "ellipsis.circle.fill") }
+                .tag(3)
         }
+        #if DEBUG
+        // QA-Hook: `-fhStartTab 4/5` zeigt Statistik bzw. Einstellungen als Vollbild.
+        .fhFullScreenCover(isPresented: Binding(
+            get: { selection == 4 },
+            set: { if !$0 { selection = 3 } }
+        )) {
+            NavigationStack { StatStatsView() }
+        }
+        .fhFullScreenCover(isPresented: Binding(
+            get: { selection == 5 },
+            set: { if !$0 { selection = 3 } }
+        )) {
+            NavigationStack { SettingsView() }
+        }
+        #endif
     }
 }

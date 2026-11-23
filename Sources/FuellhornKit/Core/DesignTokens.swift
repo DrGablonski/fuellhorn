@@ -28,7 +28,7 @@ enum FH {
     static let cardRadius: CGFloat = 14
 
     /// Sanfte Hintergrundfläche für Karten/Zeilen.
-    static let cardBackground = Color(.secondarySystemGroupedBackground)
+    static let cardBackground = Color.fhCardBackground
 }
 
 extension Color {

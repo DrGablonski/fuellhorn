@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "Fuellhorn",
     defaultLocalization: "de",
-    platforms: [.iOS(.v17)],
+    platforms: [.iOS(.v17), .macOS(.v14)],
     products: [
         .library(name: "FuellhornKit", targets: ["FuellhornKit"]),
         .executable(name: "Fuellhorn", targets: ["FuellhornApp"]),

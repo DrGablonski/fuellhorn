@@ -1,13 +1,113 @@
 import SwiftUI
+import SwiftData
 
-/// Vorschläge-Tab – PLATZHALTER, wird von Subagent D vollständig implementiert.
+/// Tab „Vorschläge“: die App denkt mit – ablaufende Ware, knapp werdende
+/// Klassiker und vergessene Grundnahrungsmittel, sortiert nach Dringlichkeit.
 struct SuggestionsView: View {
+    @Environment(\.modelContext) private var context
+    @Query private var inventoryEntries: [InventoryEntry]
+    @Query private var shoppingEntries: [ShoppingEntry]
+    @Query private var purchases: [PurchaseRecord]
+
     var body: some View {
         NavigationStack {
-            List {
-                Text("Vorschläge (in Arbeit)")
+            let groups = groupedSuggestions
+            let total = groups.reduce(0) { $0 + $1.value.count }
+            Group {
+                if total == 0 {
+                    List {
+                        Section {
+                            EmptyStateView(
+                                symbol: "lightbulb",
+                                title: "Nichts vergessen!",
+                                subtitle: "Die App meldet sich, wenn etwas knapp wird oder abläuft."
+                            )
+                            .listRowSeparator(.hidden)
+                            .listRowBackground(Color.clear)
+                        }
+                    }
+                    .fhInsetStyle()
+                } else {
+                    List {
+                        Section {
+                            Text("\(total) \(total == 1 ? "Vorschlag" : "Vorschläge") für dich")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                        }
+                        ForEach(groups, id: \.key) { kind, items in
+                            Section(kind.displayName) {
+                                ForEach(items) { suggestion in
+                                    SugSuggestionRow(suggestion: suggestion)
+                                }
+                            }
+                        }
+                    }
+                    .fhInsetStyle()
+                }
             }
             .navigationTitle("Vorschläge")
+        }
+    }
+
+    /// Engine-Aufruf passiert genau dann, wenn Vorrat/Liste/Käufe sich ändern.
+    private var groupedSuggestions: [(key: SuggestionKind, value: [Suggestion])] {
+        let all = DefaultSuggestionEngine().suggestions(context: context)
+        let order: [SuggestionKind] = [.expiresSoon, .runningOut, .outOfStockStaple]
+        return order.compactMap { kind in
+            let items = all.filter { $0.kind == kind }
+            return items.isEmpty ? nil : (kind, items)
+        }
+    }
+}
+
+// MARK: - Zeile
+
+private struct SugSuggestionRow: View {
+    var suggestion: Suggestion
+    @Environment(\.modelContext) private var context
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(suggestion.item.name)
+                    .font(.headline)
+                    .lineLimit(2)
+                Text(suggestion.detail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 8)
+
+            Button {
+                _ = ListOps.add(
+                    item: suggestion.item,
+                    amount: suggestion.suggestedAmount,
+                    unit: suggestion.suggestedUnit,
+                    context: context
+                )
+            } label: {
+                Image(systemName: "cart.badge.plus")
+                    .font(.system(size: 24))
+                    .padding(10)
+                    .background(FH.accent.opacity(0.12), in: Circle())
+                    .foregroundStyle(FH.accent)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(suggestion.item.name) auf die Einkaufsliste setzen")
+        }
+        .padding(.vertical, 4)
+        .contextMenu {
+            Button {
+                suggestion.item.isMuted = true
+                try? context.save()
+            } label: {
+                Label("Nicht mehr vorschlagen", systemImage: "bell.slash")
+            }
         }
     }
 }

@@ -2,16 +2,34 @@ import XCTest
 import SwiftData
 @testable import FuellhornKit
 
-/// PLATZHALTER – Subagent A schreibt hier die echten Tests.
+/// Grundlegender Smoke-Test: Engine auf leerem Speicher liefert keine Vorschläge.
+@MainActor
 final class SmokeTests: XCTestCase {
-    func testEnginePlaceholderResponds() {
+
+    private var containers: [ModelContainer] = []
+    private var storeURLs: [URL] = []
+
+    override func tearDown() {
+        containers.removeAll()
+        for url in storeURLs { try? FileManager.default.removeItem(at: url) }
+        storeURLs.removeAll()
+        super.tearDown()
+    }
+
+    func testEngineOnEmptyStoreResponds() {
         XCTAssertTrue(DefaultSuggestionEngine().suggestions(context: mainContextStub()).isEmpty)
     }
 
-    @MainActor
+    /// Eigener temporärer Store pro Test. Wichtig: Der ModelContainer muss in
+    /// `containers` festgehalten werden – gibt man ihn frei, crasht SwiftData
+    /// beim nächsten Zugriff auf den Context (EXC_BREAKPOINT).
     private func mainContextStub() -> ModelContext {
-        let config = ModelConfiguration(isStoredInMemoryOnly: true)
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fh-tests-\(UUID().uuidString).sqlite")
+        storeURLs.append(url)
+        let config = ModelConfiguration(url: url)
         let container = try! ModelContainer(for: Schema(FuellhornSchema.models), configurations: config)
+        containers.append(container)
         return container.mainContext
     }
 }

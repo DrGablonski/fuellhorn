@@ -26,7 +26,7 @@ enum Zone: String, Codable, CaseIterable, Identifiable, Sendable {
     var symbol: String {
         switch self {
         case .fridge: return "fridge.fill"
-        case .freezer: return "❄️" // Symbol-Fallback: Schneeflocke
+        case .freezer: return "snowflake"
         case .pantry: return "basket.fill"
         case .household: return "drop.fill"
         }

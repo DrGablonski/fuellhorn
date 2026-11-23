@@ -1,19 +1,134 @@
 import SwiftUI
+import SwiftData
 
-/// Onboarding – PLATZHALTER, wird von Subagent D vollständig implementiert.
-/// Muss am Ende "fhOnboarded" auf true setzen.
+/// 3-seitige Begrüßung beim ersten Start – bewusst kurz und großer Text.
 struct OnboardingView: View {
+    @Environment(\.modelContext) private var context
     @AppStorage("fhOnboarded") private var onboarded = false
 
+    @State private var page = 0
+
     var body: some View {
-        VStack(spacing: 20) {
-            Text("Füllhorn")
-                .font(.largeTitle.bold())
-            Text("Einkaufsliste & Vorratsverwaltung (in Arbeit)")
-                .foregroundStyle(.secondary)
-            Button("Los geht's") { onboarded = true }
-                .buttonStyle(.borderedProminent)
+        VStack(spacing: 0) {
+            TabView(selection: $page) {
+                OnboardSlide(
+                    symbol: "basket.fill",
+                    color: FH.accent,
+                    title: "Füllhorn – Einkaufen und Vorrat im Blick",
+                    text: "Alles, was du brauchst, an einem Ort."
+                )
+                .tag(0)
+
+                OnboardSlide(
+                    symbol: "lightbulb.fill",
+                    color: FH.warning,
+                    title: "Die App denkt mit",
+                    text: "Sie merkt sich, wie oft du was kaufst, und erinnert dich rechtzeitig."
+                )
+                .tag(1)
+
+                OnboardSlide(
+                    symbol: "clock.badge.exclamationmark",
+                    color: FH.danger,
+                    title: "Ablauf im Blick",
+                    text: "Sie warnt dich, bevor etwas verdirbt."
+                )
+                .tag(2)
+            }
+            .fhPageStyle()
+
+            pageDots
+
+            controls
+                .padding(.horizontal, FH.pad * 1.5)
+                .padding(.bottom, FH.pad * 2)
         }
-        .padding()
+        .background(Color.fhGroupedBackground)
+    }
+
+    private var pageDots: some View {
+        HStack(spacing: 8) {
+            ForEach(0 ..< 3, id: \.self) { index in
+                Circle()
+                    .fill(page == index ? FH.accent : Color.secondary.opacity(0.3))
+                    .frame(width: page == index ? 10 : 7, height: page == index ? 10 : 7)
+                    .animation(.default, value: page)
+            }
+        }
+        .padding(.bottom, FH.pad * 1.5)
+        .accessibilityLabel("Seite \(page + 1) von 3")
+    }
+
+    @ViewBuilder private var controls: some View {
+        VStack(spacing: 12) {
+            if page < 2 {
+                Button {
+                    withAnimation { page += 1 }
+                } label: {
+                    Text("Weiter")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button("Überspringen") { finish() }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else {
+                Button {
+                    finish()
+                } label: {
+                    Text("Los geht’s")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button("Erst mit Beispieldaten ansehen") {
+                    SeedData.addDemoData(context: context)
+                    finish()
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func finish() {
+        onboarded = true
+    }
+}
+
+private struct OnboardSlide: View {
+    var symbol: String
+    var color: Color
+    var title: String
+    var text: String
+
+    var body: some View {
+        VStack(spacing: FH.pad * 1.5) {
+            Spacer()
+            ZStack {
+                Circle()
+                    .fill(color.opacity(0.12))
+                    .frame(width: 180, height: 180)
+                Image(systemName: symbol)
+                    .font(.system(size: 72))
+                    .foregroundStyle(color)
+            }
+            Text(title)
+                .font(.largeTitle.weight(.bold))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, FH.pad)
+            Text(text)
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, FH.pad)
+            Spacer()
+            Spacer()
+        }
     }
 }
