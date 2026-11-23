@@ -3,6 +3,7 @@
 build/
 DerivedData/
 *.xcodeproj
+!Fuellhorn.xcodeproj
 !project.yml
 xcuserdata/
 *.xcresult

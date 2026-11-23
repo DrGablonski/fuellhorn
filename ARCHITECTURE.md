@@ -1,5 +1,14 @@
 # Füllhorn – Architektur & Arbeitsverträge
 
+> **Status: Fertig (Solo-Ausbau).** Die parallele Team-Arbeitsweise ist
+> beendet; Build/Tests/git sind wieder frei nutzbar. Für die App-Nutzung
+> siehe [README.md](README.md).
+>
+> Hinweis Testausführung: `swift test` läuft auf macOS (deshalb
+> `PlatformCompat.swift`). In XCTest-Hosts muss der `ModelContainer`
+> am Leben erhalten werden (in einem Property), sonst crasht SwiftData
+> beim nächsten Context-Zugriff mit EXC_BREAKPOINT.
+
 iOS-App (SwiftUI, SwiftData, iOS 17+, Swift 5-Language-Mode) für Einkaufsliste **und** Vorratsverwaltung mit schlauen Vorschlägen. UI-Sprache: **Deutsch**. Keine externen Abhängigkeiten.
 
 ## Build & Paket
