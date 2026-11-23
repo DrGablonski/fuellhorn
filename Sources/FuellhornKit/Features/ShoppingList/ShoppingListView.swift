@@ -13,20 +13,34 @@ struct ShoppingListView: View {
     @State private var showQuickAdd = false
     @State private var showClearConfirm = false
     @State private var editingID: PersistentIdentifier?
+    /// Feiert den Moment, in dem der letzte offene Eintrag abgehakt wird.
+    @State private var celebrate = false
+
+    /// Anzahl der noch nicht gekauften Einträge – Trigger für die Celebration.
+    private var openCount: Int { entries.filter { !$0.isBought }.count }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 quickInput
                 headerLine
+                if entries.count > 1 {
+                    progressBar
+                }
                 content
+            }
+            .overlay {
+                if celebrate {
+                    celebration
+                }
             }
             .navigationTitle("Einkaufsliste")
             .overlay(alignment: .bottomTrailing) {
                 FabButton(accessibilityLabel: "Neuer Artikel") {
                     showQuickAdd = true
                 }
-                .padding(FH.pad)
+                .padding(.horizontal, FH.pad)
+                .padding(.bottom, FH.fabBottomPad)
             }
             .toolbar {
                 ToolbarItem(placement: .fhLeading) {
@@ -52,6 +66,16 @@ struct ShoppingListView: View {
                 Button("Liste leeren", role: .destructive) { clearList() }
                 Button("Abbrechen", role: .cancel) {}
             }
+            .onChange(of: openCount) { old, new in
+                // Genau ein Moment: der letzte offene Eintrag wurde abgehakt.
+                guard old > 0, new == 0, !entries.isEmpty, !celebrate else { return }
+                withAnimation(FH.animSpring) { celebrate = true }
+                Task {
+                    try? await Task.sleep(for: .seconds(1.8))
+                    withAnimation(FH.anim) { celebrate = false }
+                }
+            }
+            .sensoryFeedback(.success, trigger: celebrate)
         }
     }
 
@@ -74,7 +98,7 @@ struct ShoppingListView: View {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(.tertiary)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.fhPressable)
                 }
             }
             .padding(12)
@@ -103,7 +127,7 @@ struct ShoppingListView: View {
                             .padding(.vertical, 10)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.fhPressable)
                         if item != suggestions.last {
                             Divider().padding(.leading, FH.pad)
                         }
@@ -115,7 +139,7 @@ struct ShoppingListView: View {
                 .transition(.opacity)
             }
         }
-        .animation(.default, value: suggestions)
+        .animation(FH.anim, value: suggestions)
     }
 
     /// Kein Treffer ausgewählt: Text als neuen Artikel anlegen.
@@ -151,6 +175,46 @@ struct ShoppingListView: View {
         .padding(.vertical, 8)
     }
 
+    /// Dezenter Fortschrittsbalken: die Liste soll sichtbar kleiner werden.
+    private var progressBar: some View {
+        let total = entries.count
+        let bought = entries.filter(\.isBought).count
+        return VStack(spacing: FH.padXS) {
+            ProgressView(value: Double(bought), total: Double(total))
+                .tint(FH.accent)
+            Text("\(bought) von \(total) gekauft")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, FH.pad)
+        .padding(.vertical, FH.padXS)
+    }
+
+    // MARK: - Celebration
+
+    /// Der eine Freudenmoment, wenn alles eingekauft ist.
+    private var celebration: some View {
+        ZStack {
+            Color.black.opacity(0.12)
+                .ignoresSafeArea()
+            VStack(spacing: FH.padSM) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 72))
+                    .foregroundStyle(FH.accent)
+                    .symbolEffect(.bounce, options: .repeat(2), value: celebrate)
+                Text("Alles eingekauft!")
+                    .font(.headline)
+                Text("Nur noch ins Lager damit.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, FH.pad * 2)
+            .padding(.vertical, FH.pad * 1.5)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .transition(.scale(scale: 0.85).combined(with: .opacity))
+    }
+
     // MARK: - Inhalt
 
     @ViewBuilder private var content: some View {
@@ -160,7 +224,9 @@ struct ShoppingListView: View {
                     EmptyStateView(
                         symbol: "cart",
                         title: "Liste ist leer",
-                        subtitle: "Gib oben ein, was du brauchst, oder tippe unten auf +."
+                        subtitle: "Einfach antippen oder oben eintippen.",
+                        actionTitle: "Artikel hinzufügen",
+                        action: { showQuickAdd = true }
                     )
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
@@ -176,7 +242,9 @@ struct ShoppingListView: View {
                             ListOpenRow(entry: entry)
                                 .swipeActions(edge: .leading) {
                                     Button {
-                                        ListOps.stockIn(entry, context: context)
+                                        withAnimation(FH.anim) {
+                                            ListOps.stockIn(entry, context: context)
+                                        }
                                     } label: {
                                         Label("Ins Lager", systemImage: "archivebox")
                                     }
@@ -184,7 +252,9 @@ struct ShoppingListView: View {
                                 }
                                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                     Button(role: .destructive) {
-                                        ListOps.remove(entry, context: context)
+                                        withAnimation(FH.anim) {
+                                            ListOps.remove(entry, context: context)
+                                        }
                                     } label: {
                                         Label("Löschen", systemImage: "trash")
                                     }
@@ -244,20 +314,26 @@ struct ShoppingListView: View {
     }
 
     private func addToList(_ item: Item, amount: Double, unit: String) {
-        _ = ListOps.add(item: item, amount: amount, unit: unit, context: context)
+        withAnimation(FH.anim) {
+            _ = ListOps.add(item: item, amount: amount, unit: unit, context: context)
+        }
     }
 
     private func clearList() {
-        for entry in entries {
-            ListOps.remove(entry, context: context)
+        withAnimation(FH.anim) {
+            for entry in entries {
+                ListOps.remove(entry, context: context)
+            }
         }
     }
 
     private func stockInAll(_ bought: [ShoppingEntry]) {
-        for entry in bought {
-            ListOps.stockIn(entry, context: context)
+        withAnimation(FH.anim) {
+            for entry in bought {
+                ListOps.stockIn(entry, context: context)
+            }
+            context.fhSave()
         }
-        context.fhSave()
     }
 
     private func editBinding(for entry: ShoppingEntry) -> Binding<Bool> {
@@ -280,13 +356,15 @@ private struct ListOpenRow: View {
     var body: some View {
         HStack(spacing: 12) {
             Button {
-                ListOps.setBought(entry, !entry.isBought, context: context)
+                withAnimation(FH.anim) {
+                    ListOps.setBought(entry, !entry.isBought, context: context)
+                }
             } label: {
                 Image(systemName: "circle")
                     .font(.system(size: 30, weight: .thin))
                     .foregroundStyle(FH.accent.opacity(0.8))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.fhPressable)
             .accessibilityLabel("\(entry.displayName) abhaken")
 
             VStack(alignment: .leading, spacing: 2) {
@@ -335,7 +413,9 @@ private struct ListBoughtRow: View {
             Spacer(minLength: 8)
 
             Button {
-                ListOps.stockIn(entry, context: context)
+                withAnimation(FH.anim) {
+                    ListOps.stockIn(entry, context: context)
+                }
             } label: {
                 Text("Ins Lager")
                     .font(.subheadline.weight(.semibold))
@@ -344,17 +424,19 @@ private struct ListBoughtRow: View {
                     .background(FH.accent.opacity(0.12), in: Capsule())
                     .foregroundStyle(FH.accent)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.fhPressable)
             .accessibilityLabel("\(entry.displayName) ins Lager legen")
 
             Button {
-                ListOps.remove(entry, context: context)
+                withAnimation(FH.anim) {
+                    ListOps.remove(entry, context: context)
+                }
             } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 22))
                     .foregroundStyle(.tertiary)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.fhPressable)
             .accessibilityLabel("\(entry.displayName) löschen")
         }
         .padding(.vertical, 4)
@@ -387,7 +469,9 @@ private struct ListEntryEditSheet: View {
                         entry.amount = amount
                         entry.unit = unit
                         context.fhSave()
-                        ListOps.stockIn(entry, context: context)
+                        withAnimation(FH.anim) {
+                            ListOps.stockIn(entry, context: context)
+                        }
                         dismiss()
                     } label: {
                         Label("Ins Lager legen", systemImage: "archivebox.fill")
@@ -398,7 +482,9 @@ private struct ListEntryEditSheet: View {
                     .listRowInsets(EdgeInsets())
 
                     Button("Löschen", role: .destructive) {
-                        ListOps.remove(entry, context: context)
+                        withAnimation(FH.anim) {
+                            ListOps.remove(entry, context: context)
+                        }
                         dismiss()
                     }
                     .frame(maxWidth: .infinity)

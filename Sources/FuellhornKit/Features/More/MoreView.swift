@@ -7,7 +7,7 @@ struct MoreView: View {
     @AppStorage("fhOnboarded") private var onboarded = true
     @Query private var purchases: [PurchaseRecord]
 
-    private var hasDemoData: Bool { purchases.contains { $0.isDemoData } }
+    private var hasDemoData: Bool { purchases.contains { $0.isDemoData == true } }
 
     var body: some View {
         NavigationStack {

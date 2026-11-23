@@ -78,7 +78,9 @@ enum Catalog {
         let n = name.lowercased()
         let table: [(String, String)] = [
             ("milch", "cup.and.saucer.fill"), ("kaffee", "mug.fill"), ("tee", "mug.fill"),
-            ("ei", "capsule.fill"), ("butter", "cube.fill"), ("käse", "triangle.fill"),
+            ("ei", "capsule.fill"), ("joghurt", "takeoutbag.and.cup.and.straw.fill"),
+            ("quark", "takeoutbag.and.cup.and.straw.fill"),
+            ("butter", "cube.fill"), ("käse", "triangle.fill"),
             ("brot", "square.fill"), ("toast", "square.fill"), ("nudel", "fork.knife"), ("pasta", "fork.knife"),
             ("reis", "cylinder.fill"), ("obst", "apple.logo"), ("apfel", "apple.logo"),
             ("banane", "leaf.fill"), ("gemüse", "carrot.fill"), ("tomate", "carrot.fill"),

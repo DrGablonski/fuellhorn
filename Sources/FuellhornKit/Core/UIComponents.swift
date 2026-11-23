@@ -11,6 +11,10 @@ struct EmptyStateView: View {
     var symbol: String
     var title: String
     var subtitle: String = ""
+    /// Optional: direkter Aktionsknopf im leeren Zustand – der Weg zum Ziel
+    /// soll der leere Zustand selbst sein, nicht ein Hinweis auf einen Knopf woanders.
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: FH.padSM + 2) {
@@ -26,10 +30,16 @@ struct EmptyStateView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
+            if let actionTitle, let action {
+                Button(actionTitle, action: action)
+                    .buttonStyle(.borderedProminent)
+                    .padding(.top, FH.padSM)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 44)
         .foregroundStyle(.secondary)
+        .transition(.opacity)
     }
 }
 
@@ -68,7 +78,7 @@ struct AmountStepper: View {
                 Image(systemName: "minus.circle.fill")
                     .font(.system(size: 30))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.fhPressable)
             .accessibilityLabel("Weniger \(unit)")
 
             Text("\(FHAmount.string(amount)) \(unit)")
@@ -81,7 +91,7 @@ struct AmountStepper: View {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: 30))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.fhPressable)
             .accessibilityLabel("Mehr \(unit)")
         }
         .foregroundStyle(FH.accent)
@@ -105,7 +115,7 @@ struct FabButton: View {
                 .background(FH.accent, in: Circle())
                 .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.fhPressable)
         .accessibilityLabel(accessibilityLabel)
     }
 }

@@ -57,7 +57,7 @@ struct OnboardingView: View {
                 Circle()
                     .fill(page == index ? FH.accent : Color.secondary.opacity(0.3))
                     .frame(width: page == index ? 10 : 7, height: page == index ? 10 : 7)
-                    .animation(.default, value: page)
+                    .animation(FH.anim, value: page)
             }
         }
         .padding(.bottom, FH.pad * 1.5)
@@ -68,7 +68,7 @@ struct OnboardingView: View {
         VStack(spacing: 12) {
             if page < 2 {
                 Button {
-                    withAnimation { page += 1 }
+                    withAnimation(FH.anim) { page += 1 }
                 } label: {
                     Text("Weiter")
                         .font(.headline)

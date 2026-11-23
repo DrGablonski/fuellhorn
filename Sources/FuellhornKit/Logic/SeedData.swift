@@ -101,19 +101,19 @@ enum SeedData {
     /// Enthält der Datenspeicher Demo-Käufe (abhängig vom Demodaten-Button im „Mehr“-Tab)?
     static func hasDemoData(context: ModelContext) -> Bool {
         let purchases = (try? context.fetch(FetchDescriptor<PurchaseRecord>())) ?? []
-        return purchases.contains { $0.isDemoData }
+        return purchases.contains { $0.isDemoData == true }
     }
 
     /// Entfernt Demo-Käufe, Demo-Vorrat und Demo-Einkaufszettel wieder
     /// (z. B. nach dem Ausprobieren beim Onboarding). Der Artikel-Katalog bleibt erhalten.
     static func removeDemoData(context: ModelContext) {
-        for record in (try? context.fetch(FetchDescriptor<PurchaseRecord>())) ?? [] where record.isDemoData {
+        for record in (try? context.fetch(FetchDescriptor<PurchaseRecord>())) ?? [] where record.isDemoData == true {
             context.delete(record)
         }
-        for entry in (try? context.fetch(FetchDescriptor<InventoryEntry>())) ?? [] where entry.isDemoData {
+        for entry in (try? context.fetch(FetchDescriptor<InventoryEntry>())) ?? [] where entry.isDemoData == true {
             context.delete(entry)
         }
-        for entry in (try? context.fetch(FetchDescriptor<ShoppingEntry>())) ?? [] where entry.isDemoData {
+        for entry in (try? context.fetch(FetchDescriptor<ShoppingEntry>())) ?? [] where entry.isDemoData == true {
             context.delete(entry)
         }
         context.fhSave()
@@ -136,8 +136,8 @@ enum SeedData {
         SeedItem(name: "Eier", aliases: ["eier", "10er ei"], unit: "Packung", zone: .fridge, symbol: "capsule.fill", staple: true),
         SeedItem(name: "Butter", aliases: ["schlag Butter", "Rahmbutter"], unit: "Stück", zone: .fridge, symbol: "cube.fill", staple: true),
         SeedItem(name: "Margarine", aliases: ["Alsan"], unit: "Stück", zone: .fridge, symbol: "cube.fill", staple: false),
-        SeedItem(name: "Joghurt", aliases: ["Skyr", "Naturjoghurt"], unit: "Stück", zone: .fridge, symbol: "mug.fill", staple: false),
-        SeedItem(name: "Quark", aliases: ["magerquark"], unit: "Stück", zone: .fridge, symbol: "mug.fill", staple: false),
+        SeedItem(name: "Joghurt", aliases: ["Skyr", "Naturjoghurt"], unit: "Stück", zone: .fridge, symbol: "takeoutbag.and.cup.and.straw.fill", staple: false),
+        SeedItem(name: "Quark", aliases: ["magerquark"], unit: "Stück", zone: .fridge, symbol: "takeoutbag.and.cup.and.straw.fill", staple: false),
         SeedItem(name: "Schlagsahne", aliases: ["sahne", "kochsahne"], unit: "Becher", zone: .fridge, symbol: "cup.and.saucer.fill", staple: false),
         SeedItem(name: "Käse", aliases: ["gouda", "emmentaler", "goudakäse"], unit: "Packung", zone: .fridge, symbol: "triangle.fill", staple: true),
         SeedItem(name: "Aufschnitt", aliases: ["schnittwurst", "wurst"], unit: "Packung", zone: .fridge, symbol: "fork.knife", staple: false),

@@ -33,6 +33,7 @@
 		AFBE33D78A408742D60D72EE /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CCE4AFF3FE2FCEB4361EF7B /* Store.swift */; };
 		B34727F1740FD1311D489FB7 /* SeedDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C668B9FEBFFBCEE1894FEDA2 /* SeedDataTests.swift */; };
 		B92779C7CF37B0B7F914B009 /* SuggestionEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBBE6A064770FA3981EEF205 /* SuggestionEngineTests.swift */; };
+		CEEAFEFE508DD5945F89565F /* SymbolRepair.swift in Sources */ = {isa = PBXBuildFile; fileRef = 92DF13E4E8EC1657ACCAC448 /* SymbolRepair.swift */; };
 		F3DCC2A3435B3700E0130324 /* ItemStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52262D4846584C38584F4E3F /* ItemStats.swift */; };
 		F5F71F9FF67B425B237EFAFE /* FuellhornKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6D33C924A3D9E3C16E788FB3 /* FuellhornKit.framework */; };
 /* End PBXBuildFile section */
@@ -102,6 +103,7 @@
 		6F46FE515382C8DEC95D5D0A /* SuggestionEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionEngine.swift; sourceTree = "<group>"; };
 		82560C37E0EAB8FEF704A976 /* Fuellhorn.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Fuellhorn.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8CCE4AFF3FE2FCEB4361EF7B /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
+		92DF13E4E8EC1657ACCAC448 /* SymbolRepair.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SymbolRepair.swift; sourceTree = "<group>"; };
 		9B928CC468D2C1B0444CE687 /* Formatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Formatting.swift; sourceTree = "<group>"; };
 		A14346E78B4B8824B2A592CE /* ShoppingListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShoppingListView.swift; sourceTree = "<group>"; };
 		A7EF75C2F082ECCE69563BA1 /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
@@ -300,6 +302,7 @@
 				F9583EC2BCA338DDC8268378 /* QuickAddItemSheet.swift */,
 				8CCE4AFF3FE2FCEB4361EF7B /* Store.swift */,
 				3AE60666593FAC1576A39AA4 /* Suggestion.swift */,
+				92DF13E4E8EC1657ACCAC448 /* SymbolRepair.swift */,
 				FDA17B0300DABE5DAD11F27D /* UIComponents.swift */,
 			);
 			path = Core;
@@ -392,6 +395,10 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
+					B1DB29012AAA9BDD9F21D99D = {
+						DevelopmentTeam = 2BKRSMQG7C;
+						ProvisioningStyle = Automatic;
+					};
 				};
 			};
 			buildConfigurationList = 745A5BE5B02DC5773B307F13 /* Build configuration list for PBXProject "Fuellhorn" */;
@@ -467,6 +474,7 @@
 				90A7E4D45AD63D198706EB8D /* Suggestion.swift in Sources */,
 				97C4DEF3F958DABD84575516 /* SuggestionEngine.swift in Sources */,
 				110FF3474E24997FF336EB0D /* SuggestionsView.swift in Sources */,
+				CEEAFEFE508DD5945F89565F /* SymbolRepair.swift in Sources */,
 				AE1F3E0A521A3B90CA2429E5 /* UIComponents.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -599,6 +607,8 @@
 					de,
 				);
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 2BKRSMQG7C;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Füllhorn";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -641,6 +651,8 @@
 					de,
 				);
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 2BKRSMQG7C;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Füllhorn";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

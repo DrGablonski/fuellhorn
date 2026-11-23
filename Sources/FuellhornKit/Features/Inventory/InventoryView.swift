@@ -25,7 +25,8 @@ struct InventoryView: View {
                 FabButton(accessibilityLabel: "Etwas in den Vorrat legen") {
                     showQuickAdd = true
                 }
-                .padding(FH.pad)
+                .padding(.horizontal, FH.pad)
+                .padding(.bottom, FH.fabBottomPad)
             }
             .sheet(isPresented: $showQuickAdd) {
                 QuickAddItemSheet(destination: .inventory(zone: selectedZone))
@@ -45,16 +46,18 @@ struct InventoryView: View {
                         EmptyStateView(
                             symbol: "archivebox",
                             title: "Noch nichts im Vorrat",
-                            subtitle: "Tippe unten auf +, um etwas einzuräumen."
-                        )
+                            subtitle: "Milch, Klopapier, Obst – was du zu Hause hast, kommt hier hin.",
+                            actionTitle: "Etwas einräumen"
+                        ) { showQuickAdd = true }
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                     } else {
                         EmptyStateView(
                             symbol: "magnifyingglass",
                             title: "Nichts gefunden",
-                            subtitle: "Für „\(search)“ gibt es keinen Treffer im Vorrat."
-                        )
+                            subtitle: "Für „\(search)“ gibt es keinen Treffer im Vorrat.",
+                            actionTitle: "Trotzdem etwas einräumen"
+                        ) { showQuickAdd = true }
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                     }
@@ -91,6 +94,7 @@ struct InventoryView: View {
                 }
             }
             .fhInsetStyle()
+            .animation(FH.anim, value: shown.map(\.persistentModelID))
             .fhBottomScrollInset(88)
         }
     }
@@ -200,7 +204,7 @@ private struct InvZoneFilterBar: View {
                 .background(isSelected ? color : color.opacity(0.12), in: Capsule())
                 .foregroundStyle(isSelected ? .white : color)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.fhPressable)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -241,26 +245,34 @@ private struct InvEntryRow: View {
 
             Spacer(minLength: 8)
 
-            VStack(spacing: 2) {
+            VStack(spacing: 4) {
                 Button {
-                    Stock.add(item: item, amount: 1, unit: entry.unit, zone: entry.zone, context: context)
+                    withAnimation(FH.anim) {
+                        Stock.add(item: item, amount: 1, unit: entry.unit, zone: entry.zone, context: context)
+                    }
                 } label: {
                     Image(systemName: "plus.circle")
                         .font(.system(size: 26))
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.fhPressable)
                 .foregroundStyle(FH.accent)
                 .disabled(item == nil)
                 .accessibilityLabel("Eine Einheit mehr von \(entry.displayName)")
 
                 Button {
-                    Stock.consume(entry, amount: 1, context: context)
+                    withAnimation(FH.anim) {
+                        Stock.consume(entry, amount: 1, context: context)
+                    }
                 } label: {
                     Image(systemName: "minus.circle")
                         .font(.system(size: 26))
+                        .frame(width: 34, height: 34)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(FH.warning)
+                .buttonStyle(.fhPressable)
+                .foregroundStyle(.secondary)
                 .accessibilityLabel("Eine Einheit weniger von \(entry.displayName)")
             }
         }

@@ -19,6 +19,7 @@ public enum FuellhornStore {
     /// Startdaten anlegen (idempotent) – wird beim ersten App-Start aufgerufen.
     public static func seedIfNeeded(context: ModelContext) {
         SeedData.seedIfNeeded(context: context)
+        Catalog.repairSymbols(context: context)
         #if DEBUG
         // QA-Hook: `Fuellhorn -fhRunDemo YES` legt beim Start Demodaten an.
         if UserDefaults.standard.bool(forKey: "fhRunDemo") {

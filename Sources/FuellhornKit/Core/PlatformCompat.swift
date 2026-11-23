@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+import AppKit
+#endif
 
 // Kleine Kompatibilitäts-Hilfen, damit sich FuellhornKit auch auf macOS
 // kompilieren lässt (nativ ausführbare Unit-Tests). Auf iOS verhalten sie sich
@@ -83,5 +86,14 @@ extension Color {
     #else
     static let fhGroupedBackground = Color(nsColor: .windowBackgroundColor)
     static let fhCardBackground = Color(nsColor: .underPageBackgroundColor)
+    #endif
+}
+
+/// Prüft, ob ein SF-Symbol auf diesem System existiert (gegen Leerkreise im UI).
+func fhSymbolExists(_ name: String) -> Bool {
+    #if canImport(UIKit)
+    return UIImage(systemName: name) != nil
+    #else
+    return NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil
     #endif
 }

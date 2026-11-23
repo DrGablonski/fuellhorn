@@ -93,7 +93,9 @@ final class InventoryEntry {
     var createdAt: Date
     var updatedAt: Date
     /// Nur Demo-Zwecke: Eintrag stammt aus „Demodaten laden“ und ist dort wieder löschbar.
-    var isDemoData: Bool
+    /// Optional als Spalte: Zeilen aus älteren App-Ständen sind in der Datenbank NULL;
+    /// eine Pflicht-Spalte würde beim Migrieren bestehender Daten crashen.
+    var isDemoData: Bool?
 
     init(
         item: Item?,
@@ -127,7 +129,8 @@ final class ShoppingEntry {
     /// Abgehackt ("gekauft"), wartet noch darauf, ins Lager verschoben oder entfernt zu werden.
     var isBought: Bool
     /// Nur Demo-Zwecke: Eintrag stammt aus „Demodaten laden“ und ist dort wieder löschbar.
-    var isDemoData: Bool
+    /// Optional als Spalte (Migration älterer Datenbanken): NULL = kein Demo-Eintrag.
+    var isDemoData: Bool?
 
     init(
         item: Item?,
@@ -158,7 +161,8 @@ final class PurchaseRecord {
     var zone: Zone
     var date: Date
     /// Nur Demo-Zwecke: Kauf stammt aus „Demodaten laden“ und ist dort wieder löschbar.
-    var isDemoData: Bool
+    /// Optional als Spalte (Migration älterer Datenbanken): NULL = kein Demo-Kauf.
+    var isDemoData: Bool?
 
     init(
         item: Item?,

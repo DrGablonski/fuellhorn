@@ -86,12 +86,14 @@ private struct SugSuggestionRow: View {
             Spacer(minLength: 8)
 
             Button {
-                _ = ListOps.add(
-                    item: suggestion.item,
-                    amount: suggestion.suggestedAmount,
-                    unit: suggestion.suggestedUnit,
-                    context: context
-                )
+                withAnimation(FH.anim) {
+                    _ = ListOps.add(
+                        item: suggestion.item,
+                        amount: suggestion.suggestedAmount,
+                        unit: suggestion.suggestedUnit,
+                        context: context
+                    )
+                }
             } label: {
                 Image(systemName: "cart.badge.plus")
                     .font(.system(size: 24))
@@ -99,7 +101,7 @@ private struct SugSuggestionRow: View {
                     .background(FH.accent.opacity(0.12), in: Circle())
                     .foregroundStyle(FH.accent)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.fhPressable)
             .accessibilityLabel("\(suggestion.item.name) auf die Einkaufsliste setzen")
         }
         .padding(.vertical, 4)

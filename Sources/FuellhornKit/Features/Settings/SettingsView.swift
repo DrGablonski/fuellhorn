@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage("fhOnboarded") private var onboarded = false
 
     @State private var showDeleteConfirm = false
+    @State private var showDeleteError = false
 
     var body: some View {
         Form {
@@ -53,6 +54,14 @@ struct SettingsView: View {
         } message: {
             Text("Der Artikel-Katalog kommt beim nächsten Start zurück.")
         }
+        .alert(
+            "Das hat nicht geklappt",
+            isPresented: $showDeleteError
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Die Daten konnten nicht gelöscht werden. Bitte versuche es noch einmal.")
+        }
     }
 
     private func deleteEverything() {
@@ -61,6 +70,8 @@ struct SettingsView: View {
             try context.save()
         } catch {
             fhStoreLog.error("Alle Daten löschen fehlgeschlagen: \(error, privacy: .public)")
+            showDeleteError = true
+            return
         }
         onboarded = false
     }

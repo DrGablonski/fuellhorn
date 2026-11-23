@@ -89,11 +89,11 @@ final class SeedDataTests: XCTestCase {
 
         XCTAssertFalse(SeedData.hasDemoData(context: context), "Demo-Käufe müssen weg sein")
         let purchases = (try? context.fetch(FetchDescriptor<PurchaseRecord>())) ?? []
-        XCTAssertEqual(purchases.filter { !$0.isDemoData }.count, 1, "echter Kauf bleibt erhalten")
+        XCTAssertEqual(purchases.filter { $0.isDemoData != true }.count, 1, "echter Kauf bleibt erhalten")
         let inventory = (try? context.fetch(FetchDescriptor<InventoryEntry>())) ?? []
-        XCTAssertEqual(inventory.filter { !$0.isDemoData }.count, 1, "echter Vorrat bleibt erhalten")
+        XCTAssertEqual(inventory.filter { $0.isDemoData != true }.count, 1, "echter Vorrat bleibt erhalten")
         let shopping = (try? context.fetch(FetchDescriptor<ShoppingEntry>())) ?? []
-        XCTAssertEqual(shopping.filter { !$0.isDemoData }.count, 1, "echte Listeinträge bleiben erhalten")
+        XCTAssertEqual(shopping.filter { $0.isDemoData != true }.count, 1, "echte Listeinträge bleiben erhalten")
         let catalogAfter = (try? context.fetch(FetchDescriptor<Item>())) ?? []
         XCTAssertGreaterThanOrEqual(catalogAfter.count, 25, "Artikel-Katalog bleibt erhalten")
     }
