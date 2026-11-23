@@ -25,7 +25,7 @@ enum Zone: String, Codable, CaseIterable, Identifiable, Sendable {
     /// SF Symbol für die Zone.
     var symbol: String {
         switch self {
-        case .fridge: return "fridge.fill"
+        case .fridge: return "refrigerator.fill"
         case .freezer: return "snowflake"
         case .pantry: return "basket.fill"
         case .household: return "drop.fill"

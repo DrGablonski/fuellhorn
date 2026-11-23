@@ -133,13 +133,13 @@ enum SeedData {
     private static let catalog: [SeedItem] = [
         // Kühlschrank
         SeedItem(name: "Milch", aliases: ["h-milch", "vollmilch", "light-milch"], unit: "Flasche", zone: .fridge, symbol: "cup.and.saucer.fill", staple: true),
-        SeedItem(name: "Eier", aliases: ["eier", "10er ei"], unit: "Packung", zone: .fridge, symbol: "egg.fill", staple: true),
-        SeedItem(name: "Butter", aliases: ["schlag Butter", "Rahmbutter"], unit: "Stück", zone: .fridge, symbol: "butterblock.fill", staple: true),
-        SeedItem(name: "Margarine", aliases: ["Alsan"], unit: "Stück", zone: .fridge, symbol: "butterblock.fill", staple: false),
+        SeedItem(name: "Eier", aliases: ["eier", "10er ei"], unit: "Packung", zone: .fridge, symbol: "capsule.fill", staple: true),
+        SeedItem(name: "Butter", aliases: ["schlag Butter", "Rahmbutter"], unit: "Stück", zone: .fridge, symbol: "cube.fill", staple: true),
+        SeedItem(name: "Margarine", aliases: ["Alsan"], unit: "Stück", zone: .fridge, symbol: "cube.fill", staple: false),
         SeedItem(name: "Joghurt", aliases: ["Skyr", "Naturjoghurt"], unit: "Stück", zone: .fridge, symbol: "mug.fill", staple: false),
         SeedItem(name: "Quark", aliases: ["magerquark"], unit: "Stück", zone: .fridge, symbol: "mug.fill", staple: false),
         SeedItem(name: "Schlagsahne", aliases: ["sahne", "kochsahne"], unit: "Becher", zone: .fridge, symbol: "cup.and.saucer.fill", staple: false),
-        SeedItem(name: "Käse", aliases: ["gouda", "emmentaler", "goudakäse"], unit: "Packung", zone: .fridge, symbol: "cheese.fill", staple: true),
+        SeedItem(name: "Käse", aliases: ["gouda", "emmentaler", "goudakäse"], unit: "Packung", zone: .fridge, symbol: "triangle.fill", staple: true),
         SeedItem(name: "Aufschnitt", aliases: ["schnittwurst", "wurst"], unit: "Packung", zone: .fridge, symbol: "fork.knife", staple: false),
 
         // Gefrierfach
@@ -158,25 +158,25 @@ enum SeedData {
         SeedItem(name: "Kaffee", aliases: ["kaffeebohnen", "kaffee-pads", "pucks"], unit: "Packung", zone: .pantry, symbol: "mug.fill", staple: true),
         SeedItem(name: "Tee", aliases: ["teebeutel"], unit: "Packung", zone: .pantry, symbol: "mug.fill", staple: false),
         SeedItem(name: "Speiseöl", aliases: ["öl", "sonnenblumenöl", "olivenöl"], unit: "Flasche", zone: .pantry, symbol: "drop.fill", staple: false),
-        SeedItem(name: "Dosentomaten", aliases: ["tomaten", "passata", "geschälte tomaten"], unit: "Dose", zone: .pantry, symbol: "jar.fill", staple: false),
-        SeedItem(name: "Tomatensoße", aliases: ["pasta sauce", "soße", "neapolitana"], unit: "Glas", zone: .pantry, symbol: "jar.fill", staple: false),
+        SeedItem(name: "Dosentomaten", aliases: ["tomaten", "passata", "geschälte tomaten"], unit: "Dose", zone: .pantry, symbol: "cylinder.fill", staple: false),
+        SeedItem(name: "Tomatensoße", aliases: ["pasta sauce", "soße", "neapolitana"], unit: "Glas", zone: .pantry, symbol: "cylinder.fill", staple: false),
         SeedItem(name: "Thunfisch", aliases: ["thunfisch in dose"], unit: "Dose", zone: .pantry, symbol: "fish.fill", staple: false),
-        SeedItem(name: "Toastbrot", aliases: ["toast", "mischbrot"], unit: "Packung", zone: .pantry, symbol: "bread", staple: true),
+        SeedItem(name: "Toastbrot", aliases: ["toast", "mischbrot"], unit: "Packung", zone: .pantry, symbol: "square.fill", staple: true),
         SeedItem(name: "Äpfel", aliases: ["apfel"], unit: "kg", zone: .pantry, symbol: "apple.logo", staple: true),
         SeedItem(name: "Bananen", aliases: ["banane"], unit: "Bund", zone: .pantry, symbol: "leaf.fill", staple: true),
-        SeedItem(name: "Kartoffeln", aliases: ["kartoffel", "festkochend"], unit: "kg", zone: .pantry, symbol: "potato.fill", staple: true),
+        SeedItem(name: "Kartoffeln", aliases: ["kartoffel", "festkochend"], unit: "kg", zone: .pantry, symbol: "circle.grid.2x2.fill", staple: true),
         SeedItem(name: "Zwiebeln", aliases: ["zwiebel"], unit: "kg", zone: .pantry, symbol: "leaf.fill", staple: false),
         SeedItem(name: "Möhren", aliases: ["karotten", "möhre"], unit: "Bund", zone: .pantry, symbol: "carrot.fill", staple: false),
 
         // Haushalt & Bad
-        SeedItem(name: "Waschmittel", aliases: ["vollwaschmittel", "feinwaschmittel"], unit: "Packung", zone: .household, symbol: "washingmachine", staple: true),
+        SeedItem(name: "Waschmittel", aliases: ["vollwaschmittel", "feinwaschmittel"], unit: "Packung", zone: .household, symbol: "washer.fill", staple: true),
         SeedItem(name: "Spülmaschinen-Tabs", aliases: ["tabs", "spüli", "geschirrspülmittel"], unit: "Packung", zone: .household, symbol: "dishwasher.fill", staple: false),
-        SeedItem(name: "Klopapier", aliases: ["toilettenpapier"], unit: "Rolle", zone: .household, symbol: "toilet.paper.fill", staple: true),
-        SeedItem(name: "Küchenrolle", aliases: ["küchenpapier", "wischtücher"], unit: "Rolle", zone: .household, symbol: "toilet.paper.fill", staple: false),
-        SeedItem(name: "Handseife", aliases: ["seife", "flüssigseife"], unit: "Flasche", zone: .household, symbol: "soap.fill", staple: false),
+        SeedItem(name: "Klopapier", aliases: ["toilettenpapier"], unit: "Rolle", zone: .household, symbol: "scroll.fill", staple: true),
+        SeedItem(name: "Küchenrolle", aliases: ["küchenpapier", "wischtücher"], unit: "Rolle", zone: .household, symbol: "scroll.fill", staple: false),
+        SeedItem(name: "Handseife", aliases: ["seife", "flüssigseife"], unit: "Flasche", zone: .household, symbol: "bubbles.and.sparkles.fill", staple: false),
         SeedItem(name: "Duschgel", aliases: ["duschbad", "brause"], unit: "Flasche", zone: .household, symbol: "shower.fill", staple: false),
         SeedItem(name: "Shampoo", aliases: ["haarshampoo"], unit: "Flasche", zone: .household, symbol: "shower.fill", staple: false),
-        SeedItem(name: "Zahncreme", aliases: ["zahnpasta"], unit: "Stück", zone: .household, symbol: "toothbrush.fill", staple: false),
+        SeedItem(name: "Zahncreme", aliases: ["zahnpasta"], unit: "Stück", zone: .household, symbol: "pills.fill", staple: false),
         SeedItem(name: "Müllbeutel", aliases: ["müllsäcke"], unit: "Rolle", zone: .household, symbol: "trash.fill", staple: false),
     ]
 }

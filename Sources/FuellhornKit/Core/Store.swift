@@ -78,13 +78,13 @@ enum Catalog {
         let n = name.lowercased()
         let table: [(String, String)] = [
             ("milch", "cup.and.saucer.fill"), ("kaffee", "mug.fill"), ("tee", "mug.fill"),
-            ("ei", "egg.fill"), ("butter", "butterblock.fill"), ("käse", "cheese.fill"),
-            ("brot", "bread"), ("toast", "bread"), ("nudel", "fork.knife"), ("pasta", "fork.knife"),
+            ("ei", "capsule.fill"), ("butter", "cube.fill"), ("käse", "triangle.fill"),
+            ("brot", "square.fill"), ("toast", "square.fill"), ("nudel", "fork.knife"), ("pasta", "fork.knife"),
             ("reis", "cylinder.fill"), ("obst", "apple.logo"), ("apfel", "apple.logo"),
             ("banane", "leaf.fill"), ("gemüse", "carrot.fill"), ("tomate", "carrot.fill"),
-            ("kartoffel", "potato.fill"), ("pizza", "flame"), ("eis", "icecube.fill"),
-            ("waschmittel", "washingmachine"), ("klopapier", "toilet.paper.fill"),
-            ("seife", "soap.fill"), ("zahn", "toothbrush.fill"), ("duschgel", "shower.fill"),
+            ("kartoffel", "circle.grid.2x2.fill"), ("pizza", "flame"), ("eis", "snowflake"),
+            ("waschmittel", "washer.fill"), ("klopapier", "scroll.fill"),
+            ("seife", "bubbles.and.sparkles.fill"), ("zahn", "pills.fill"), ("duschgel", "shower.fill"),
         ]
         for (key, sym) in table where n.contains(key) { return sym }
         return "cart"
