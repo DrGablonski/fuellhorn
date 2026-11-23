@@ -2,12 +2,13 @@ import SwiftUI
 import SwiftData
 
 /// Kauf-Statistik: zeigt, wie oft und in welchen Abständen etwas gekauft wird.
-struct StatStatsView: View {
+struct StatsView: View {
     @Environment(\.modelContext) private var context
-    @Query private var purchases: [PurchaseRecord]
+    /// Engine-Ergebnis wird gecacht: berechnet wird nur beim Ansichtsaufbau und
+    /// nach Datenspeichern – nicht bei jedem Re-Render des body.
+    @State private var stats: [ItemStat] = []
 
     var body: some View {
-        let stats = ItemStatsEngine.build(context: context)
         Group {
             if stats.isEmpty {
                 List {
@@ -31,6 +32,12 @@ struct StatStatsView: View {
         }
         .navigationTitle("Kauf-Statistik")
         .fhTitleMode(.inline)
+        .task { recompute() }
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in recompute() }
+    }
+
+    private func recompute() {
+        stats = ItemStatsEngine.build(context: context)
     }
 }
 

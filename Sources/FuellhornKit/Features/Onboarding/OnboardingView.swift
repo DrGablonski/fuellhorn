@@ -6,8 +6,12 @@ struct OnboardingView: View {
     @Environment(\.modelContext) private var context
     @AppStorage("fhOnboarded") private var onboarded = false
 
+    #if DEBUG
     // QA-Hook: `-fhOnboardPage 1/2` zeigt späteres Onboarding-Kapitel (0 ohne Flag).
     @State private var page = UserDefaults.standard.integer(forKey: "fhOnboardPage")
+    #else
+    @State private var page = 0
+    #endif
 
     var body: some View {
         VStack(spacing: 0) {

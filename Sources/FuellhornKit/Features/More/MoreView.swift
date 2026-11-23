@@ -5,13 +5,16 @@ import SwiftData
 struct MoreView: View {
     @Environment(\.modelContext) private var context
     @AppStorage("fhOnboarded") private var onboarded = true
+    @Query private var purchases: [PurchaseRecord]
+
+    private var hasDemoData: Bool { purchases.contains { $0.isDemoData } }
 
     var body: some View {
         NavigationStack {
             List {
                 Section("Überblick") {
                     NavigationLink {
-                        StatStatsView()
+                        StatsView()
                     } label: {
                         Label("Kauf-Statistik", systemImage: "chart.bar.fill")
                     }
@@ -27,9 +30,14 @@ struct MoreView: View {
 
                 Section("Ausprobieren") {
                     Button {
-                        SeedData.addDemoData(context: context)
+                        if hasDemoData {
+                            SeedData.removeDemoData(context: context)
+                        } else {
+                            SeedData.addDemoData(context: context)
+                        }
                     } label: {
-                        Label("Demodaten laden", systemImage: "sparkles")
+                        Label(hasDemoData ? "Demodaten entfernen" : "Demodaten laden",
+                              systemImage: hasDemoData ? "trash" : "sparkles")
                             .foregroundStyle(.primary)
                     }
                     Button {

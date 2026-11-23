@@ -55,8 +55,12 @@ struct RootView: View {
 /// Die vier Tabs der App. Die Inhalt-Views gehören den Feature-Teams.
 struct MainTabView: View {
     var openListCount: Int = 0
+    #if DEBUG
     /// QA-Hook: `Fuellhorn -fhStartTab 2` öffnet beim Start direkt Tab 2 (Vorschläge).
     @State private var selection = UserDefaults.standard.integer(forKey: "fhStartTab")
+    #else
+    @State private var selection = 0
+    #endif
 
     var body: some View {
         TabView(selection: $selection) {
@@ -83,7 +87,7 @@ struct MainTabView: View {
             get: { selection == 4 },
             set: { if !$0 { selection = 3 } }
         )) {
-            NavigationStack { StatStatsView() }
+            NavigationStack { StatsView() }
         }
         .fhFullScreenCover(isPresented: Binding(
             get: { selection == 5 },
