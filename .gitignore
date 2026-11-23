@@ -2,9 +2,7 @@
 .build/
 build/
 DerivedData/
-*.xcodeproj
-!Fuellhorn.xcodeproj
-!project.yml
+*.xcodeproj/
 xcuserdata/
 *.xcresult
 .swiftpm/

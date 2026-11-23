@@ -9,7 +9,7 @@
 /* Begin PBXBuildFile section */
 		0C7343B8DD8CD88832AB3ED4 /* FuellhornKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 6D33C924A3D9E3C16E788FB3 /* FuellhornKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		110FF3474E24997FF336EB0D /* SuggestionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F91EF1C991143E4795BCA40 /* SuggestionsView.swift */; };
-		2298D4A67ACFB7CC481B4E2F /* StatStatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2BE108CE5D9F1775032FBC1 /* StatStatsView.swift */; };
+		167C2238C02D765F5499C100 /* StatsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16AD8981487D6E4C7F23E2EB /* StatsView.swift */; };
 		314B3D9114B1388B1D5B9222 /* FuellhornApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1D0A4B450F9424BA40626DBE /* FuellhornApp.swift */; };
 		3A9685B1057EBC368B66B7FB /* QuickAddItemSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9583EC2BCA338DDC8268378 /* QuickAddItemSheet.swift */; };
 		4400824B97B98F446C0FDB59 /* SeedData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3712AB9052B928C999BB70D4 /* SeedData.swift */; };
@@ -87,6 +87,7 @@
 
 /* Begin PBXFileReference section */
 		0507742D874A44E0B36748FC /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		16AD8981487D6E4C7F23E2EB /* StatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatsView.swift; sourceTree = "<group>"; };
 		1D0A4B450F9424BA40626DBE /* FuellhornApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FuellhornApp.swift; sourceTree = "<group>"; };
 		245422B24E776F1683DB9178 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		290E372CF6213EEA67EED366 /* InventoryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryView.swift; sourceTree = "<group>"; };
@@ -109,7 +110,6 @@
 		D746C2D78ED18D6F1BE237B8 /* FuellhornTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = FuellhornTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		E0C1D1AAD02B82D889198F58 /* Shell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shell.swift; sourceTree = "<group>"; };
 		EBBE6A064770FA3981EEF205 /* SuggestionEngineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SuggestionEngineTests.swift; sourceTree = "<group>"; };
-		F2BE108CE5D9F1775032FBC1 /* StatStatsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatStatsView.swift; sourceTree = "<group>"; };
 		F9583EC2BCA338DDC8268378 /* QuickAddItemSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickAddItemSheet.swift; sourceTree = "<group>"; };
 		FDA17B0300DABE5DAD11F27D /* UIComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UIComponents.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -167,7 +167,7 @@
 		368ABF92414EC2290DDFC8D5 /* Stats */ = {
 			isa = PBXGroup;
 			children = (
-				F2BE108CE5D9F1775032FBC1 /* StatStatsView.swift */,
+				16AD8981487D6E4C7F23E2EB /* StatsView.swift */,
 			);
 			path = Stats;
 			sourceTree = "<group>";
@@ -439,7 +439,7 @@
 				69E7A05E999B881D21A2C4C4 /* SettingsView.swift in Sources */,
 				5B2CEB29B328259705AA59DD /* Shell.swift in Sources */,
 				6B5736146E534DC78D26865B /* ShoppingListView.swift in Sources */,
-				2298D4A67ACFB7CC481B4E2F /* StatStatsView.swift in Sources */,
+				167C2238C02D765F5499C100 /* StatsView.swift in Sources */,
 				AFBE33D78A408742D60D72EE /* Store.swift in Sources */,
 				90A7E4D45AD63D198706EB8D /* Suggestion.swift in Sources */,
 				97C4DEF3F958DABD84575516 /* SuggestionEngine.swift in Sources */,

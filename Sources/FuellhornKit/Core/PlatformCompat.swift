@@ -3,6 +3,10 @@ import SwiftUI
 // Kleine Kompatibilitäts-Hilfen, damit sich FuellhornKit auch auf macOS
 // kompilieren lässt (nativ ausführbare Unit-Tests). Auf iOS verhalten sie sich
 // exakt wie die echten SwiftUI-APIs.
+//
+// Achtung: Der macOS-Pfad dient NUR dem Unit-Test-Host, es ist kein macOS-Port.
+// Einige Helfer sind dort bewusst No-ops (z. B. fhTitleMode, fhPageStyle) –
+// UI-Verhalten wird auf macOS nicht abgebildet, nur kompilierbar gehalten.
 
 extension ToolbarItemPlacement {
     /// Toolbar-Platzierung rechts/links: auf iOS die Top-Bar-Plätze, auf macOS automatisch.

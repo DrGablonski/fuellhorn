@@ -24,7 +24,8 @@ brauchen möchten.
   - *Nicht mehr im Haus* – Grundnahrungsmittel, die ganz leer sind.
 - **Kauf-Statistik** – wie oft und in welchen Abständen du was kaufst.
 - **Startkatalog** mit ~40 Klassikern und optionalen Beispieldaten,
-  damit die App ab dem ersten Start etwas anfangen kann.
+  damit die App ab dem ersten Start etwas anfangen kann. Beispieldaten
+  sind unter „Mehr → Demodaten entfernen" jederzeit wieder weg.
   Alles bleibt lokal auf dem iPhone – kein Konto, keine Cloud.
 
 ## Technik
@@ -32,32 +33,30 @@ brauchen möchten.
 - SwiftUI + SwiftData, iOS 17+, Swift 5-Language-Modus, keine externen
   Abhängigkeiten.
 - SwiftPM-Paket (`Sources/FuellhornKit` = Bibliothek mit allen
-  Funktionen, `Sources/FuellhornApp` = App-Einstieg) und das
-  generierte Xcode-Projekt `Fuellhorn.xcodeproj` (mit
-  [XcodeGen](https://github.com/yonaskolb/XcodeGen) aus `project.yml`
-  regenerierbar).
+  Funktionen, `Sources/FuellhornApp` = App-Einstieg). Das Xcode-Projekt
+  wird generiert: `xcodegen generate` erzeugt `Fuellhorn.xcodeproj` aus
+  `project.yml` ([XcodeGen](https://github.com/yonaskolb/XcodeGen));
+  das generierte Projekt liegt bewusst nicht im Git.
 - Logik (Vorschlags-Engine, Statistik, Demo-Daten) steckt in
-  `Sources/FuellhornKit/Logic/` und ist mit 21 Unit-Tests abgedeckt.
+  `Sources/FuellhornKit/Logic/` und ist mit 26 Unit-Tests abgedeckt.
 
 ### Tests laufen lassen
 
 ```bash
-swift test        # 21 Tests, rein logikbasiert (macOS)
+swift test        # 26 Tests, rein logikbasiert (macOS)
 ```
 
 Oder in Xcode: Schema **Fuellhorn** → ⌘U.
 
 ## Auf dem iPhone installieren (TestFlight)
 
-1. `Fuellhorn.xcodeproj` in Xcode öffnen (15+ / iOS 27 SDK).
-2. Target **Fuellhorn** → *Signing & Capabilities*: Team wählen
+1. `xcodegen generate` – erzeugt `Fuellhorn.xcodeproj` aus `project.yml`.
+2. `Fuellhorn.xcodeproj` in Xcode öffnen (Xcode 26+, getestet mit 27.2 / iOS 27 SDK).
+3. Target **Fuellhorn** → *Signing & Capabilities*: Team wählen
    (Bundle-ID `de.gho.Fuellhorn`).
-3. Gerät als Ziel wählen → ▶ startet direkt auf dem iPhone.
-4. Für TestFlight: **Product → Archive** → *Distribute App* →
+4. Gerät als Ziel wählen → ▶ startet direkt auf dem iPhone.
+5. Für TestFlight: **Product → Archive** → *Distribute App* →
    App Store Connect → dort Test-Tester (z. B. Mama) einladen.
-
-*Alternativ:* `xcodegen generate` erzeugt das Projekt aus `project.yml`
-neu, falls nötig.
 
 ## QA-Hooks (nur Debug-Builds)
 
