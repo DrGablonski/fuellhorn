@@ -15,6 +15,13 @@ struct ShoppingListView: View {
     @State private var editingID: PersistentIdentifier?
     /// Feiert den Moment, in dem der letzte offene Eintrag abgehakt wird.
     @State private var celebrate = false
+    /// Dauerhafte Eingabezeile am Ende der Liste.
+    @FocusState private var addFocused: Bool
+    @State private var quickUnit = "Stück"
+    /// true, sobald die Einheit bewusst gewählt wurde (sonst gilt die Katalog-Standardmenge).
+    @State private var unitTouched = false
+    /// Kurzes Erfolg-Beben für jeden schnell hinzugefügten Artikel.
+    @State private var addedPulse = 0
 
     /// Anzahl der noch nicht gekauften Einträge – Trigger für die Celebration.
     private var openCount: Int { entries.filter { !$0.isBought }.count }
@@ -22,7 +29,6 @@ struct ShoppingListView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                quickInput
                 headerLine
                 if entries.count > 1 {
                     progressBar
@@ -79,81 +85,114 @@ struct ShoppingListView: View {
         }
     }
 
-    // MARK: - Schnelleingabe
+    // MARK: - Schnelleingabe als dauerhafte Liste-Zeile
 
-    private var quickInput: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
-                TextField("Was brauchst du?", text: $quickText)
-                    .font(.body)
-                    .submitLabel(.done)
-                    .onSubmit { commitTyped() }
-                if !quickText.isEmpty {
-                    Button {
-                        quickText = ""
-                        suggestions = []
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.tertiary)
-                    }
-                    .buttonStyle(.fhPressable)
+    /// Sieht aus wie ein Listeintrag, nur leer: antippen, eintippen, Enter –
+    /// der Artikel ist drin und das Feld sofort wieder bereit für den nächsten.
+    private var adderRow: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "plus.circle.fill")
+                .font(.system(size: 26))
+                .foregroundStyle(FH.accent)
+                .symbolEffect(.bounce, value: addedPulse)
+                .accessibilityHidden(true)
+            TextField("Nächsten Artikel eintippen …", text: $quickText)
+                .font(.system(size: 17, weight: .medium))
+                .focused($addFocused)
+                .submitLabel(.done)
+                .onSubmit(quickAdd)
+                .onChange(of: quickText) { _, new in
+                    suggestions = Catalog.autocomplete(new, context: context, limit: 4)
+                }
+                .accessibilityLabel("Nächsten Artikel eintippen")
+            if !quickText.isEmpty {
+                Button {
+                    quickText = ""
+                    suggestions = []
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.fhPressable)
+                .accessibilityLabel("Eingabe leeren")
+            }
+            unitMenu
+        }
+        .contentShape(Rectangle())
+        .padding(.vertical, 4)
+        .sensoryFeedback(.success, trigger: addedPulse)
+    }
+
+    /// Mini-Auswahl für Stück/Einheit – wird nur übernommen, wenn man sie bewusst antippt.
+    private var unitMenu: some View {
+        Menu {
+            Picker("Einheit", selection: $quickUnit) {
+                ForEach(UnitPresets.all, id: \.self) { unit in
+                    Text(unit).tag(unit)
                 }
             }
-            .padding(12)
-            .background(FH.cardBackground, in: RoundedRectangle(cornerRadius: FH.cardRadius, style: .continuous))
-            .padding(.horizontal, FH.pad)
-            .padding(.top, 6)
-            .onChange(of: quickText) { _, new in
-                suggestions = Catalog.autocomplete(new, context: context, limit: 4)
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 3) {
+                Text(quickUnit)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .bold))
             }
+            .foregroundStyle(unitTouched ? FH.accent : Color.secondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(unitTouched ? FH.accent.opacity(0.14) : Color.secondary.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .onChange(of: quickUnit) { _, _ in unitTouched = true }
+        .accessibilityLabel("Einheit wählen, aktuell \(quickUnit)")
+    }
 
-            if !suggestions.isEmpty {
-                VStack(spacing: 0) {
-                    ForEach(suggestions) { item in
-                        Button {
-                            addToList(item, amount: 1, unit: item.defaultUnit)
-                            quickText = ""
-                            suggestions = []
-                        } label: {
-                            HStack {
-                                Label(item.name, systemImage: item.systemSymbol)
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                                ZoneBadge(zone: item.preferredZone)
-                            }
-                            .padding(.horizontal, FH.pad)
-                            .padding(.vertical, 10)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.fhPressable)
-                        if item != suggestions.last {
-                            Divider().padding(.leading, FH.pad)
-                        }
+    /// Katalogvorschläge direkt über der Eingabezeile.
+    @ViewBuilder
+    private var suggestionRows: some View {
+        if !suggestions.isEmpty, !quickText.isEmpty {
+            ForEach(suggestions) { item in
+                Button {
+                    addToList(item, amount: 1, unit: unitTouched ? quickUnit : item.defaultUnit)
+                    quickText = ""
+                    suggestions = []
+                    addedPulse += 1
+                    addFocused = true
+                } label: {
+                    HStack {
+                        Label(item.name, systemImage: item.systemSymbol)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        ZoneBadge(zone: item.preferredZone)
                     }
+                    .contentShape(Rectangle())
                 }
-                .background(FH.cardBackground, in: RoundedRectangle(cornerRadius: FH.cardRadius, style: .continuous))
-                .padding(.horizontal, FH.pad)
-                .padding(.top, 6)
+                .buttonStyle(.fhPressable)
                 .transition(.opacity)
             }
         }
-        .animation(FH.anim, value: suggestions)
     }
 
-    /// Kein Treffer ausgewählt: Text als neuen Artikel anlegen.
-    private func commitTyped() {
+    /// Kein Treffer ausgewählt: Text als neuen Artikel anlegen und sofort ab in die Zone.
+    private func quickAdd() {
         let text = quickText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         if let exact = suggestions.first(where: { $0.name.lowercased() == text.lowercased() }) {
-            addToList(exact, amount: 1, unit: exact.defaultUnit)
+            addToList(exact, amount: 1, unit: unitTouched ? quickUnit : exact.defaultUnit)
         } else {
             let item = Catalog.findOrCreateItem(named: text, context: context)
-            addToList(item, amount: 1, unit: item.defaultUnit)
+            addToList(item, amount: 1, unit: unitTouched ? quickUnit : item.defaultUnit)
         }
         quickText = ""
         suggestions = []
+        unitTouched = false
+        quickUnit = "Stück"
+        addedPulse += 1
+        addFocused = true
     }
 
     // MARK: - Kopfzeile
@@ -224,16 +263,19 @@ struct ShoppingListView: View {
                     EmptyStateView(
                         symbol: "cart",
                         title: "Liste ist leer",
-                        subtitle: "Einfach antippen oder oben eintippen.",
-                        actionTitle: "Artikel hinzufügen",
-                        action: { showQuickAdd = true }
+                        subtitle: "Einfach unten im grünen Feld eintippen.",
+                        actionTitle: "Jetzt eintippen",
+                        action: { addFocused = true }
                     )
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 }
+                Section {
+                    adderRow
+                }
             }
             .fhInsetStyle()
-            .fhBottomScrollInset(88)
+            .fhBottomScrollInset(FH.fabBottomPad + 72)
         } else {
             List {
                 ForEach(openZoneGroups) { group in
@@ -288,9 +330,16 @@ struct ShoppingListView: View {
                         }
                     }
                 }
+
+                Section {
+                    suggestionRows
+                    adderRow
+                }
             }
             .fhInsetStyle()
-            .fhBottomScrollInset(88)
+            .fhBottomScrollInset(FH.fabBottomPad + 72)
+            .animation(FH.anim, value: suggestions)
+            .animation(FH.anim, value: quickText)
         }
     }
 

@@ -27,10 +27,18 @@ enum FH {
     static let padXS: CGFloat = 4
     static let cardRadius: CGFloat = 14
 
-    /// Freiraum unter dem FAB: ab iOS 26 schwebt die Tab-Leiste über dem Inhalt.
+    /// Freiraum unter dem FAB: ab iOS 26 schwebt die Tab-Leiste über dem Inhalt –
+    /// aber nur auf Geräten ohne Home-Button (untere Sicherheitszone > 0). Dort sitzt
+    /// der Knopf hoch über der Leiste; auf Geräten mit Home-Button (feste Leiste)
+    /// reicht der normale Abstand, sonst schwebt der FAB unnötig weit oben.
     #if canImport(UIKit)
     static var fabBottomPad: CGFloat {
-        if #available(iOS 26.0, *) { return 96 }
+        if #available(iOS 26.0, *) {
+            let safeBottom = UIApplication.shared.connectedScenes
+                .compactMap { ($0 as? UIWindowScene)?.keyWindow?.safeAreaInsets.bottom }
+                .first ?? 0
+            return safeBottom > 0 ? 96 : pad
+        }
         return pad
     }
     #else
