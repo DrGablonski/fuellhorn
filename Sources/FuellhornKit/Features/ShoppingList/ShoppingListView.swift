@@ -46,7 +46,8 @@ struct ShoppingListView: View {
                     showQuickAdd = true
                 }
                 .padding(.horizontal, FH.pad)
-                .padding(.bottom, FH.fabBottomPad)
+                // Leere Liste: die Eingabekarte sitzt am unteren Rand – der Knopf knapp darüber.
+                .padding(.bottom, entries.isEmpty ? FH.fabBottomPad + 64 : FH.fabBottomPad)
             }
             .toolbar {
                 ToolbarItem(placement: .fhLeading) {
@@ -89,7 +90,7 @@ struct ShoppingListView: View {
 
     /// Sieht aus wie ein Listeintrag, nur leer: antippen, eintippen, Enter –
     /// der Artikel ist drin und das Feld sofort wieder bereit für den nächsten.
-    private var adderRow: some View {
+    private var adderRowContent: some View {
         HStack(spacing: 12) {
             Image(systemName: "plus.circle.fill")
                 .font(.system(size: 26))
@@ -119,8 +120,20 @@ struct ShoppingListView: View {
             unitMenu
         }
         .contentShape(Rectangle())
-        .padding(.vertical, 4)
         .sensoryFeedback(.success, trigger: addedPulse)
+    }
+
+    /// Als letzte Zeile in der Listen-Karte.
+    private var adderRow: some View {
+        adderRowContent
+            .padding(.vertical, 4)
+    }
+
+    /// Dieselbe Zeile als frei stehende Karte – unter dem leeren Zustand.
+    private var adderCard: some View {
+        adderRowContent
+            .padding(12)
+            .background(FH.cardBackground, in: RoundedRectangle(cornerRadius: FH.cardRadius, style: .continuous))
     }
 
     /// Mini-Auswahl für Stück/Einheit – wird nur übernommen, wenn man sie bewusst antippt.
@@ -258,24 +271,24 @@ struct ShoppingListView: View {
 
     @ViewBuilder private var content: some View {
         if entries.isEmpty {
-            List {
-                Section {
-                    EmptyStateView(
-                        symbol: "cart",
-                        title: "Liste ist leer",
-                        subtitle: "Einfach unten im grünen Feld eintippen.",
-                        actionTitle: "Jetzt eintippen",
-                        action: { addFocused = true }
-                    )
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                }
-                Section {
-                    adderRow
-                }
+            // Leere Liste: Hinweis mittig, die Eingabekarte fest am unteren Rand –
+            // nicht halbhoch über dem Bildschirm verteilt.
+            VStack(spacing: 0) {
+                Spacer(minLength: 24)
+                EmptyStateView(
+                    symbol: "cart",
+                    title: "Liste ist leer",
+                    subtitle: "Einfach unten den nächsten Artikel eintippen.",
+                    actionTitle: "Jetzt eintippen",
+                    action: { addFocused = true }
+                )
+                Spacer(minLength: 24)
+                adderCard
+                    .padding(.horizontal, FH.pad)
+                    .padding(.bottom, 8)
             }
-            .fhInsetStyle()
-            .fhBottomScrollInset(FH.fabBottomPad + 72)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.fhGroupedBackground)
         } else {
             List {
                 ForEach(openZoneGroups) { group in
