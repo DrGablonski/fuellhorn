@@ -111,7 +111,7 @@ struct ShoppingListView: View {
         .padding(.horizontal, FH.pad)
         .padding(.vertical, FH.padSM)
         .background(Color.fhGroupedBackground)
-        .animation(FH.anim, value: suggestions)
+        .animation(FH.anim, value: suggestions.map(\.persistentModelID))
     }
 
     /// Sieht aus wie ein Listeintrag, nur leer: antippen, eintippen, Enter –
