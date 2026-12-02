@@ -10,12 +10,49 @@ import SwiftData
 /// Protokoll für fehlgeschlagene Schreibzugriffe (Datenverlust soll sichtbar bleiben).
 let fhStoreLog = Logger(subsystem: "de.gho.Fuellhorn", category: "Store")
 
+/// Sammelt Fehler, die der Nutzer sehen soll (z. B. fehlgeschlagenes Speichern).
+/// `RootView` zeigt `message` als Alert an.
+@MainActor
+final class FHErrorCenter: ObservableObject {
+    /// `nonisolated`, damit auch Property-Initialisierer von Views (nicht
+    /// MainActor-isoliert) und Nicht-MainActor-Code die Instanz greifen können.
+    /// Die Klasse ist als MainActor-Klasse implizit `Sendable`.
+    nonisolated static let shared = FHErrorCenter()
+
+    @Published var message: String?
+
+    nonisolated init() {}
+
+    func report(_ msg: String) {
+        message = msg
+    }
+
+    /// Von beliebigem Thread aus melden: auf dem Main-Thread sofort, sonst asynchron.
+    nonisolated static func reportFromAnyContext(_ msg: String) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { FHErrorCenter.shared.report(msg) }
+        } else {
+            Task { @MainActor in FHErrorCenter.shared.report(msg) }
+        }
+    }
+}
+
 extension ModelContext {
     /// Speichert und protokolliert Fehlschläge, statt sie zu verschlucken.
-    /// Verbot: `context.fhSave()` – das hat Datenverlust lautlos gemacht.
-    func fhSave() {
-        do { try save() } catch {
+    /// Bei Fehler: Änderungen verwerfen (`rollback()`), Nutzer informieren, `false` zurückgeben.
+    /// Verbot: `try? context.save()` – das hat Datenverlust lautlos gemacht.
+    @discardableResult
+    func fhSave() -> Bool {
+        do {
+            try save()
+            return true
+        } catch {
             fhStoreLog.error("Speichern fehlgeschlagen: \(error, privacy: .public)")
+            rollback()
+            FHErrorCenter.reportFromAnyContext(
+                "Speichern fehlgeschlagen – die letzte Änderung wurde nicht übernommen. Bitte versuche es noch einmal."
+            )
+            return false
         }
     }
 }
@@ -33,7 +70,11 @@ enum Catalog {
         isStaple: Bool = false,
         context: ModelContext
     ) -> Item {
-        let name = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Ersatzname VOR der Suche einsetzen: sonst würde ein leerer Name nichts finden,
+        // ein neues „Neuer Artikel“ anlegen und wegen `@Attribute(.unique)` einen
+        // bestehenden gleichnamigen Artikel überschreiben (Upsert).
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = trimmed.isEmpty ? "Neuer Artikel" : trimmed
         let lowered = name.lowercased()
         let all: [Item]
         do { all = try context.fetch(FetchDescriptor<Item>()) } catch { all = [] }
@@ -43,7 +84,7 @@ enum Catalog {
             return found
         }
         let item = Item(
-            name: name.isEmpty ? "Neuer Artikel" : name,
+            name: name,
             defaultUnit: unit ?? "Stück",
             preferredZone: zone ?? .pantry,
             systemSymbol: symbol ?? defaultSymbol(for: name),
@@ -96,7 +137,11 @@ enum Catalog {
 // MARK: - Vorrat (Lager)
 
 enum Stock {
-    /// Erhöht den Bestand; fasst vorhandenen Eintrag (gleicher Artikel+Zone+Einheit) zusammen.
+    /// Erhöht den Bestand. Fasst nur mit einem passenden Eintrag zusammen
+    /// (siehe `canMerge`), sonst entsteht ein neuer Eintrag.
+    /// - `amount <= 0` → `nil`, es passiert nichts.
+    /// - `recordPurchase: true` → zusätzlich ein `PurchaseRecord` (z. B. QuickAdd direkt in den Vorrat).
+    /// - Genau ein Save am Ende; schlägt er fehl, wird `nil` geliefert.
     @discardableResult
     static func add(
         item: Item,
@@ -104,22 +149,105 @@ enum Stock {
         unit: String,
         zone: Zone,
         bestBefore: Date? = nil,
+        recordPurchase: Bool = false,
         context: ModelContext
-    ) -> InventoryEntry {
-        let existing: [InventoryEntry] = (try? context.fetch(
-            FetchDescriptor<InventoryEntry>(predicate: #Predicate { $0.zone == zone })
-        )) ?? []
-        if let entry = existing.first(where: { $0.item === item && $0.unit == unit }) {
-            entry.amount += amount
-            entry.updatedAt = .now
-            if let bestBefore { entry.bestBefore = bestBefore }
-            context.fhSave()
-            return entry
+    ) -> InventoryEntry? {
+        guard let entry = addWithoutSaving(
+            item: item,
+            amount: amount,
+            unit: unit,
+            zone: zone,
+            bestBefore: bestBefore,
+            recordPurchase: recordPurchase,
+            context: context
+        ) else { return nil }
+        return context.fhSave() ? entry : nil
+    }
+
+    /// Wie `add`, aber OHNE Save – für zusammengesetzte Operationen (z. B. `ListOps.stockIn`),
+    /// die am Ende genau einmal speichern.
+    @discardableResult
+    static func addWithoutSaving(
+        item: Item,
+        amount: Double,
+        unit: String,
+        zone: Zone,
+        bestBefore: Date? = nil,
+        recordPurchase: Bool = false,
+        context: ModelContext
+    ) -> InventoryEntry? {
+        guard amount > 0 else { return nil }
+
+        // Bewusst KEIN #Predicate auf dem Enum `zone` (kann unter iOS 17 scheitern):
+        // alles laden und im Speicher filtern. Bestände sind klein.
+        let all: [InventoryEntry] = (try? context.fetch(FetchDescriptor<InventoryEntry>())) ?? []
+        let today = Calendar.current.startOfDay(for: .now)
+        let candidates = all.filter { candidate in
+            canMerge(candidate, item: item, unit: unit, zone: zone,
+                     bestBefore: bestBefore, allowNilIntoFresh: true, today: today)
         }
-        let entry = InventoryEntry(item: item, amount: amount, unit: unit, zone: zone, bestBefore: bestBefore)
-        context.insert(entry)
-        context.fhSave()
-        return entry
+        // Bevorzugt den Eintrag ohne MHD, danach den ältesten.
+        let target: InventoryEntry? = candidates.first(where: { $0.bestBefore == nil })
+            ?? candidates.min(by: { $0.createdAt < $1.createdAt })
+
+        let result: InventoryEntry
+        if let target {
+            target.amount += amount
+            target.updatedAt = .now
+            if let bestBefore { target.bestBefore = bestBefore }
+            result = target
+        } else {
+            let entry = InventoryEntry(item: item, amount: amount, unit: unit, zone: zone, bestBefore: bestBefore)
+            context.insert(entry)
+            result = entry
+        }
+        if recordPurchase {
+            context.insert(PurchaseRecord(item: item, amount: amount, unit: unit, zone: zone))
+        }
+        return result
+    }
+
+    /// Bearbeiten-Blatt: setzt alle Werte eines Eintrags.
+    /// - `amount <= 0` → Eintrag wird gelöscht.
+    /// - Passt danach ein ANDERER Eintrag (gleicher Artikel/Einheit/Zone, kein Demo-Eintrag,
+    ///   MHD gleicher Tag bzw. beide ohne MHD), wird die Menge dorthin addiert und `entry` gelöscht.
+    /// Genau ein Save. Liefert den Eintrag, der die Menge nun trägt (oder `nil`).
+    @discardableResult
+    static func update(
+        _ entry: InventoryEntry,
+        amount: Double,
+        unit: String,
+        zone: Zone,
+        bestBefore: Date?,
+        context: ModelContext
+    ) -> InventoryEntry? {
+        if amount <= 0 {
+            context.delete(entry)
+            context.fhSave()
+            return nil
+        }
+        entry.amount = amount
+        entry.unit = unit
+        entry.zone = zone
+        entry.bestBefore = bestBefore
+        entry.updatedAt = .now
+
+        var result = entry
+        if entry.isDemoData != true, let item = entry.item {
+            let all: [InventoryEntry] = (try? context.fetch(FetchDescriptor<InventoryEntry>())) ?? []
+            let today = Calendar.current.startOfDay(for: .now)
+            if let other = all.first(where: { candidate in
+                candidate !== entry
+                    && canMerge(candidate, item: item, unit: unit, zone: zone,
+                                bestBefore: bestBefore, allowNilIntoFresh: false, today: today)
+            }) {
+                other.amount += amount
+                other.updatedAt = .now
+                context.delete(entry)
+                result = other
+            }
+        }
+        return context.fhSave() ? result : nil
     }
 
     static func setAmount(_ entry: InventoryEntry, amount: Double, context: ModelContext) {
@@ -141,31 +269,61 @@ enum Stock {
         context.delete(entry)
         context.fhSave()
     }
+
+    /// Darf neue Menge in `candidate` einfließen?
+    /// Gleicher Artikel (`===`), gleiche Einheit, gleiche Zone, kein Demo-Eintrag und MHD-kompatibel:
+    /// - neues MHD gesetzt → Kandidat muss ein MHD am selben Kalendertag haben;
+    /// - neues MHD nil → Kandidat ohne MHD, oder (nur bei `allowNilIntoFresh`) mit noch nicht
+    ///   abgelaufenem MHD (>= Tagesbeginn heute). So erbt ein frischer Einkauf nie ein abgelaufenes MHD.
+    static func canMerge(
+        _ candidate: InventoryEntry,
+        item: Item,
+        unit: String,
+        zone: Zone,
+        bestBefore: Date?,
+        allowNilIntoFresh: Bool,
+        today: Date
+    ) -> Bool {
+        guard candidate.item === item,
+              candidate.unit == unit,
+              candidate.zone == zone,
+              candidate.isDemoData != true
+        else { return false }
+        if let bestBefore {
+            guard let existing = candidate.bestBefore else { return false }
+            return Calendar.current.isDate(existing, inSameDayAs: bestBefore)
+        }
+        guard let existing = candidate.bestBefore else { return true }
+        return allowNilIntoFresh && existing >= today
+    }
 }
 
 // MARK: - Einkaufsliste
 
 enum ListOps {
-    /// Setzt auf die Einkaufsliste; fasst vorhandene Einträge (gleicher Artikel, ungekauft) zusammen.
+    /// Setzt auf die Einkaufsliste; fasst nur mit offenen (ungekauften) Nicht-Demo-Einträgen
+    /// desselben Artikels und derselben Einheit zusammen.
+    /// `amount <= 0` → `nil`, es passiert nichts. Schlägt der Save fehl → `nil`.
     @discardableResult
     static func add(
         item: Item,
         amount: Double,
         unit: String,
         context: ModelContext
-    ) -> ShoppingEntry {
+    ) -> ShoppingEntry? {
+        guard amount > 0 else { return nil }
         let open: [ShoppingEntry] = (try? context.fetch(
             FetchDescriptor<ShoppingEntry>(predicate: #Predicate { !$0.isBought })
         )) ?? []
-        if let existing = open.first(where: { $0.item === item && $0.unit == unit }) {
+        if let existing = open.first(where: {
+            $0.item === item && $0.unit == unit && $0.isDemoData != true
+        }) {
             existing.amount += amount
-            context.fhSave()
-            return existing
+            return context.fhSave() ? existing : nil
         }
         let entry = ShoppingEntry(item: item, amount: amount, unit: unit)
         context.insert(entry)
-        context.fhSave()
-        return entry
+        return context.fhSave() ? entry : nil
     }
 
     static func setBought(_ entry: ShoppingEntry, _ bought: Bool, context: ModelContext) {
@@ -175,11 +333,20 @@ enum ListOps {
 
     /// "Ins Lager": gekauftes/listiges Item wandert mit Menge/Einheit in den Vorrat
     /// und wird in der Kaufhistorie vermerkt; der Listeneintrag verschwindet.
+    /// Atomar: genau EIN Save. Zielzone = `zone` oder die (sichtbare) Lieblingszone des Artikels.
+    /// Menge <= 0 oder Eintrag ohne Artikel → Listeneintrag wird nur gelöscht.
     static func stockIn(_ entry: ShoppingEntry, to zone: Zone? = nil, context: ModelContext) {
-        guard let item = entry.item else { return }
-        let targetZone = zone ?? item.preferredZone
-        _ = Stock.add(item: item, amount: entry.amount, unit: entry.unit, zone: targetZone, context: context)
-        context.insert(PurchaseRecord(item: item, amount: entry.amount, unit: entry.unit, zone: targetZone))
+        if let item = entry.item, entry.amount > 0 {
+            let targetZone = zone ?? ZoneManager.shared.resolve(item.preferredZone)
+            Stock.addWithoutSaving(
+                item: item,
+                amount: entry.amount,
+                unit: entry.unit,
+                zone: targetZone,
+                recordPurchase: true,
+                context: context
+            )
+        }
         context.delete(entry)
         context.fhSave()
     }
@@ -192,25 +359,51 @@ enum ListOps {
 
 // MARK: - Zonen ein-/ausblenden (Einstellungen)
 
-/// Welcher Nutzer die Zonen sichtbar hat. Single Source of Truth für alle Features.
+/// Welche Zonen der Nutzer sichtbar hat. Single Source of Truth für alle Features.
+/// Persistiert in UserDefaults (Key „fhHiddenZonesRaw“, kommagetrennte Rohwerte).
 final class ZoneManager: ObservableObject {
     static let shared = ZoneManager()
 
-    @AppStorage("fhHiddenZonesRaw") private var hiddenRaw: String = ""
+    private static let defaultsKey = "fhHiddenZonesRaw"
+    private let defaults: UserDefaults
+
+    @Published private(set) var hiddenRaw: String {
+        didSet { defaults.set(hiddenRaw, forKey: Self.defaultsKey) }
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.hiddenRaw = defaults.string(forKey: Self.defaultsKey) ?? ""
+    }
+
+    private var hiddenSet: [String] {
+        hiddenRaw.split(separator: ",").map(String.init)
+    }
 
     var visibleZones: [Zone] { Zone.allCases.filter { isVisible($0) } }
 
     func isVisible(_ zone: Zone) -> Bool {
-        hiddenRaw.split(separator: ",").map(String.init).contains(zone.rawValue) == false
+        hiddenSet.contains(zone.rawValue) == false
     }
 
     func toggle(_ zone: Zone) {
-        var hidden = hiddenRaw.split(separator: ",").map(String.init)
+        var hidden = hiddenSet
         if let idx = hidden.firstIndex(of: zone.rawValue) {
             hidden.remove(at: idx)
         } else {
             hidden.append(zone.rawValue)
         }
         hiddenRaw = hidden.joined(separator: ",")
+    }
+
+    /// Liefert `zone`, wenn sichtbar, sonst die erste sichtbare Zone, sonst `zone`.
+    func resolve(_ zone: Zone) -> Zone {
+        if isVisible(zone) { return zone }
+        return visibleZones.first ?? zone
+    }
+
+    /// Blendet alle Zonen wieder ein.
+    func reset() {
+        hiddenRaw = ""
     }
 }

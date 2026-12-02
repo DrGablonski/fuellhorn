@@ -6,8 +6,16 @@ struct MoreView: View {
     @Environment(\.modelContext) private var context
     @AppStorage("fhOnboarded") private var onboarded = true
     @Query private var purchases: [PurchaseRecord]
+    @Query private var inventory: [InventoryEntry]
+    @Query private var shopping: [ShoppingEntry]
+    @State private var showDemoError = false
 
-    private var hasDemoData: Bool { purchases.contains { $0.isDemoData == true } }
+    /// Gleiche Regel wie `SeedData.hasDemoData`: irgendein Demo-Kauf, -Vorrat oder -Listeneintrag.
+    private var hasDemoData: Bool {
+        purchases.contains { $0.isDemoData == true }
+            || inventory.contains { $0.isDemoData == true }
+            || shopping.contains { $0.isDemoData == true }
+    }
 
     var body: some View {
         NavigationStack {
@@ -32,8 +40,14 @@ struct MoreView: View {
                     Button {
                         if hasDemoData {
                             SeedData.removeDemoData(context: context)
-                        } else {
-                            SeedData.addDemoData(context: context)
+                        } else if !SeedData.addDemoData(context: context) {
+                            // Nie still nichts tun: entweder existieren schon Demodaten
+                            // (dann zeigt der Button gleich „entfernen“) oder es gab einen Fehler.
+                            // Ein Speicherfehler meldet sich bereits über FHErrorCenter (RootView).
+                            if !SeedData.hasDemoData(context: context),
+                               FHErrorCenter.shared.message == nil {
+                                showDemoError = true
+                            }
                         }
                     } label: {
                         Label(hasDemoData ? "Demodaten entfernen" : "Demodaten laden",
@@ -59,6 +73,11 @@ struct MoreView: View {
             }
             .fhInsetStyle()
             .navigationTitle("Mehr")
+            .alert("Demodaten konnten nicht geladen werden", isPresented: $showDemoError) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Bitte versuche es noch einmal.")
+            }
         }
     }
 }

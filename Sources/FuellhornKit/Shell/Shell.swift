@@ -1,3 +1,4 @@
+import os
 import SwiftUI
 import SwiftData
 
@@ -5,14 +6,56 @@ import SwiftData
 /// Der Rest des Kits bleibt intern, damit die Feature-Teams ohne public-Keule arbeiten.
 
 public enum FuellhornStore {
-    /// Erzeugt den ModelContainer mit dem kompletten Schema.
+    /// Hinweis aus `makeContainer()`, falls der Datenspeicher nicht geladen werden konnte.
+    /// Wird von `RootView` einmalig angezeigt (`takeStartupProblem()` leert ihn).
+    private static var startupProblem: String?
+    private static let startupProblemLock = NSLock()
+
+    /// Liefert den Start-Hinweis genau einmal (danach `nil`).
+    static func takeStartupProblem() -> String? {
+        startupProblemLock.lock()
+        defer { startupProblemLock.unlock() }
+        let problem = startupProblem
+        startupProblem = nil
+        return problem
+    }
+
+    private static func setStartupProblem(_ message: String) {
+        startupProblemLock.lock()
+        startupProblem = message
+        startupProblemLock.unlock()
+    }
+
+    /// Erzeugt den ModelContainer mit dem kompletten, versionierten Schema.
+    /// Kein `fatalError` bei Ladefehlern – und die Store-Dateien werden NIE angefasst
+    /// (weder gelöscht noch verschoben): Ein vorübergehender Fehler darf keine Daten kosten,
+    /// und ein Schema-Fehler wird mit dem nächsten App-Update behoben, die Daten sind dann wieder da.
+    /// Fallback: In-Memory-Container (App bleibt benutzbar, Änderungen nur für diese Sitzung)
+    /// plus einmaliger Hinweis in `RootView`.
     public static func makeContainer() -> ModelContainer {
-        let schema = Schema(FuellhornSchema.models)
+        let schema = Schema(versionedSchema: FuellhornSchemaV1.self)
         let config = ModelConfiguration(schema: schema)
         do {
-            return try ModelContainer(for: schema, configurations: config)
+            return try ModelContainer(
+                for: schema,
+                migrationPlan: FuellhornMigrationPlan.self,
+                configurations: config
+            )
         } catch {
-            fatalError("ModelContainer konnte nicht erstellt werden: \(error)")
+            fhStoreLog.error("ModelContainer konnte nicht geladen werden: \(error, privacy: .public)")
+        }
+
+        do {
+            let memoryConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+            let container = try ModelContainer(for: schema, configurations: memoryConfig)
+            setStartupProblem(
+                "Deine Daten konnten gerade nicht geladen werden. Sie sind nicht gelöscht. "
+                    + "Bitte beende Füllhorn und starte es neu. Bis dahin wird nichts dauerhaft gespeichert."
+            )
+            return container
+        } catch {
+            // Ohne jeden Container kann die App nicht laufen.
+            fatalError("Auch ein In-Memory-ModelContainer konnte nicht erstellt werden: \(error)")
         }
     }
 
@@ -43,12 +86,32 @@ public struct FuellhornRootView: View {
 struct RootView: View {
     @AppStorage("fhOnboarded") private var onboarded = false
     @Query(filter: #Predicate<ShoppingEntry> { !$0.isBought }) private var openEntries: [ShoppingEntry]
+    @ObservedObject private var errorCenter = FHErrorCenter.shared
 
     var body: some View {
-        if onboarded {
-            MainTabView(openListCount: openEntries.count)
-        } else {
-            OnboardingView()
+        Group {
+            if onboarded {
+                MainTabView(openListCount: openEntries.count)
+            } else {
+                OnboardingView()
+            }
+        }
+        .alert(
+            "Hinweis",
+            isPresented: Binding(
+                get: { errorCenter.message != nil },
+                set: { if !$0 { errorCenter.message = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) { errorCenter.message = nil }
+        } message: {
+            Text(errorCenter.message ?? "")
+        }
+        .onAppear {
+            // Einmaliger Hinweis, falls der Datenspeicher beim Start nicht geladen werden konnte.
+            if let problem = FuellhornStore.takeStartupProblem() {
+                errorCenter.report(problem)
+            }
         }
     }
 }

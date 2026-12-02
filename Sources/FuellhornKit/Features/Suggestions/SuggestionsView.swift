@@ -5,6 +5,9 @@ import SwiftData
 /// Klassiker und vergessene Grundnahrungsmittel, sortiert nach Dringlichkeit.
 struct SuggestionsView: View {
     @Environment(\.modelContext) private var context
+    @Environment(\.scenePhase) private var scenePhase
+    /// Ausgeblendete Zonen beeinflussen die Vorschläge – bei Änderung neu rechnen.
+    @ObservedObject private var zones = ZoneManager.shared
     /// Engine-Ergebnis wird gecacht: berechnet wird nur beim Ansichtsaufbau und
     /// nach Datenspeichern – nicht bei jedem Re-Render des body.
     @State private var groups: [(key: SuggestionKind, value: [Suggestion])] = []
@@ -50,12 +53,19 @@ struct SuggestionsView: View {
         }
         .task { recompute() }
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in recompute() }
+        // Über Mitternacht: MHD-Texte („läuft morgen ab“) und „zuletzt vor N Tagen“ veralten sonst.
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in recompute() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { recompute() }
+        }
+        .onChange(of: zones.visibleZones) { _, _ in recompute() }
     }
 
     /// Engine-Aufruf passiert genau dann, wenn Vorrat/Liste/Käufe sich ändern –
     /// angestoßen über `ModelContext.didSave`, nicht in jedem body-Durchlauf.
     private func recompute() {
-        let all = DefaultSuggestionEngine().suggestions(context: context)
+        let all = DefaultSuggestionEngine(visibleZones: Set(ZoneManager.shared.visibleZones))
+            .suggestions(context: context)
         let order: [SuggestionKind] = [.expiresSoon, .runningOut, .outOfStockStaple]
         groups = order.compactMap { kind in
             let items = all.filter { $0.kind == kind }

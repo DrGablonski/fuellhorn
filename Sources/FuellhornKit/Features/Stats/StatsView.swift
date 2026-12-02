@@ -85,6 +85,6 @@ private struct StatRow: View {
     private var intervalText: String {
         guard let days = stat.avgIntervalDays else { return "–" }
         let rounded = max(1, Int(days.rounded()))
-        return "Ø alle \(rounded) \(rounded == 1 ? "Tag" : "Tage")"
+        return "etwa alle \(rounded) \(rounded == 1 ? "Tag" : "Tage")"
     }
 }

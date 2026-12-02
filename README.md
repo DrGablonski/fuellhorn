@@ -14,13 +14,15 @@ brauchen möchten.
 
 - **Vorrat verwalten** – Artikel mit Menge und Mindesthaltbarkeitsdatum
   in vier Lagerorten: Kühlschrank, Gefrierfach, Speisekammer,
-  Haushalt & Bad. Ausgeblendete Orte verschwinden überall aus der App.
-- **Einkaufsliste** – in Sekunden abgehakt, mit Schnellsuche und
-  eigenen Artikeln; Gekauft wandert auf Wunsch direkt in den Vorrat.
+  Haushalt & Bad. Ausgeblendete Orte sind im Vorrat und bei den
+  Vorschlägen weg; Einträge der Einkaufsliste aus ausgeblendeten Orten
+  erscheinen dort gesammelt unter „Weitere“.
+- **Einkaufsliste** – in Sekunden abgehakt, mit Eingabezeile unten am Rand
+  und eigenen Artikeln; Gekauft wandert auf Wunsch direkt in den Vorrat.
 - **Schlaue Vorschläge** in drei Gruppen:
   - *Bald abgelaufen* – Artikel mit MHD in den nächsten 3 Tagen.
-  - *Wird knapp* – die App kennt dein Kaufmuster (z. B. „Milch alle
-    5 Tage") und rechnet vor, wann der Vorrat reicht.
+  - *Wird knapp* – die App kennt dein Kaufmuster (z. B. „etwa alle
+    5 Tage gekauft") und rechnet vor, wann der Vorrat reicht.
   - *Nicht mehr im Haus* – Grundnahrungsmittel, die ganz leer sind.
 - **Kauf-Statistik** – wie oft und in welchen Abständen du was kaufst.
 - **Startkatalog** mit ~40 Klassikern und optionalen Beispieldaten,
@@ -31,19 +33,21 @@ brauchen möchten.
 ## Technik
 
 - SwiftUI + SwiftData, iOS 17+, Swift 5-Language-Modus, keine externen
-  Abhängigkeiten.
+  Abhängigkeiten. Die App ist ein reines iPhone-Programm (`TARGETED_DEVICE_FAMILY: "1"`)
+  und vollständig auf Deutsch.
 - SwiftPM-Paket (`Sources/FuellhornKit` = Bibliothek mit allen
   Funktionen, `Sources/FuellhornApp` = App-Einstieg). Das Xcode-Projekt
   wird generiert: `xcodegen generate` erzeugt `Fuellhorn.xcodeproj` aus
   `project.yml` ([XcodeGen](https://github.com/yonaskolb/XcodeGen));
-  das generierte Projekt liegt bewusst nicht im Git.
+  das generierte Projekt liegt bewusst nicht im Git (die CI nutzt
+  XcodeGen 2.42.0).
 - Logik (Vorschlags-Engine, Statistik, Demo-Daten) steckt in
-  `Sources/FuellhornKit/Logic/` und ist mit 26 Unit-Tests abgedeckt.
+  `Sources/FuellhornKit/Logic/` und ist mit 69 Unit-Tests abgedeckt.
 
 ### Tests laufen lassen
 
 ```bash
-swift test        # 26 Tests, rein logikbasiert (macOS)
+swift test        # 69 Tests, rein logikbasiert (macOS) – laufen auch in der CI vor dem iOS-Build
 ```
 
 Oder in Xcode: Schema **Fuellhorn** → ⌘U.

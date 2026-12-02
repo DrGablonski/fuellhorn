@@ -181,9 +181,37 @@ final class PurchaseRecord {
     }
 }
 
-/// Das komplette Schema – überall identisch verwenden.
+// MARK: - Schema & Versionierung
+//
+// ⚠️ REGELN FÜR SCHEMAÄNDERUNGEN – bei Verstoß gehen Nutzerdaten verloren:
+// 1. Rohwerte von `Zone` (fridge/freezer/pantry/household) NIE ändern oder entfernen –
+//    sie stehen so in der Datenbank. Neue Fälle nur anhängen.
+// 2. Neue Properties an @Model-Klassen nur OPTIONAL oder mit Default-Wert direkt an
+//    der Property-Deklaration (`var x: Bool = false`), nicht nur im init.
+//    Dann migriert SwiftData leichtgewichtig.
+// 3. Properties nicht umbenennen/entfernen/Typ ändern ohne neue Schemaversion.
+// 4. Bei jeder Schemaänderung: `FuellhornSchemaV2` anlegen (Modelle dann als
+//    Snapshots in V1 einfrieren, falls nötig) und im `FuellhornMigrationPlan`
+//    eine `MigrationStage` (.lightweight oder .custom) von V1 nach V2 ergänzen.
+// 5. Die Modellklassen bleiben auf Top-Level (nicht in das Enum verschieben) –
+//    das würde die Typnamen und damit evtl. die Store-Entitäten ändern.
+
+/// Version 1 des Schemas (Stand bei Einführung der Versionierung).
+enum FuellhornSchemaV1: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
+
+    static var models: [any PersistentModel.Type] {
+        [Item.self, InventoryEntry.self, ShoppingEntry.self, PurchaseRecord.self]
+    }
+}
+
+/// Migrationsplan: neue Versionen hinten an `schemas` anhängen und je eine Stage ergänzen.
+enum FuellhornMigrationPlan: SchemaMigrationPlan {
+    static var schemas: [any VersionedSchema.Type] { [FuellhornSchemaV1.self] }
+    static var stages: [MigrationStage] { [] }
+}
+
+/// Das komplette (aktuelle) Schema – überall identisch verwenden.
 enum FuellhornSchema {
-    static let models: [any PersistentModel.Type] = [
-        Item.self, InventoryEntry.self, ShoppingEntry.self, PurchaseRecord.self,
-    ]
+    static var models: [any PersistentModel.Type] { FuellhornSchemaV1.models }
 }

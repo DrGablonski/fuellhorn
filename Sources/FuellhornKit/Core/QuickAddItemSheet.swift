@@ -20,15 +20,36 @@ struct QuickAddItemSheet: View {
     @State private var selected: Item?
     @State private var amount: Double = 1
     @State private var unit = "Stück"
-    @State private var zone: Zone = .pantry
+    /// Ziel-Lagerort. Mit aktivem Zonen-Filter im Vorrat damit vorbelegt –
+    /// danach gilt, was im Picker steht.
+    @State private var zone: Zone
     @State private var hasBestBefore = false
     @State private var bestBefore = Calendar.current.date(byAdding: .day, value: 7, to: .now) ?? .now
     @FocusState private var nameFocused: Bool
+
+    init(destination: QuickAddDestination) {
+        self.destination = destination
+        var initial = Zone.pantry
+        if case .inventory(let fixed?) = destination { initial = fixed }
+        _zone = State(initialValue: ZoneManager.shared.resolve(initial))
+    }
 
     private var isInventory: Bool {
         if case .inventory = destination { return true }
         return false
     }
+
+    /// Im Vorrat gewählter Zonen-Filter (nil = „Alle“ bzw. Einkaufsliste).
+    private var fixedZone: Zone? {
+        if case .inventory(let fixed) = destination { return fixed }
+        return nil
+    }
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var canCommit: Bool { !trimmedQuery.isEmpty && amount > 0 }
 
     var body: some View {
         NavigationStack {
@@ -38,13 +59,16 @@ struct QuickAddItemSheet: View {
                         .focused($nameFocused)
                         .submitLabel(.done)
                         .onChange(of: query) { _, new in
+                            // Text wurde gerade durch Antippen eines Vorschlags gesetzt:
+                            // Auswahl behalten, nicht sofort wieder abwählen.
+                            if let selected, selected.name == new { return }
                             selected = nil
                             matches = Catalog.autocomplete(new, context: context)
                         }
                     if let selected {
                         LabeledContent("Artikel", value: selected.name)
-                    } else if !query.trimmingCharacters(in: .whitespaces).isEmpty {
-                        Text("Neuer Artikel: „\(query)”")
+                    } else if !trimmedQuery.isEmpty {
+                        Text("Neuer Artikel: „\(trimmedQuery)“")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -56,11 +80,7 @@ struct QuickAddItemSheet: View {
                     Section("Vorschläge") {
                         ForEach(matches) { item in
                             Button {
-                                selected = item
-                                query = item.name
-                                unit = item.defaultUnit
-                                zone = item.preferredZone
-                                matches = []
+                                pick(item)
                             } label: {
                                 HStack {
                                     Label(item.name, systemImage: item.systemSymbol)
@@ -79,9 +99,7 @@ struct QuickAddItemSheet: View {
 
                 Section("Menge") {
                     AmountStepper(amount: $amount, unit: unit)
-                    Picker("Einheit", selection: $unit) {
-                        ForEach(UnitPresets.all, id: \.self) { Text($0).tag($0) }
-                    }
+                    UnitPicker(selection: $unit)
                 }
 
                 if isInventory {
@@ -101,6 +119,10 @@ struct QuickAddItemSheet: View {
                     }
                 }
             }
+            .onChange(of: unit) { _, newUnit in
+                // Neue Einheit, neue Schrittweite: 1 → 50 g, 500 → 99 Stück.
+                amount = AmountStepper.clamped(amount, unit: newUnit)
+            }
             .navigationTitle(isInventory ? "In den Vorrat" : "Auf die Einkaufsliste")
             .fhTitleMode(.inline)
             .toolbar {
@@ -110,28 +132,43 @@ struct QuickAddItemSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(isInventory ? "Hinzufügen" : "Auf die Liste") { commit() }
                         .fontWeight(.semibold)
-                        .disabled(query.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(!canCommit)
                 }
             }
             .onAppear { nameFocused = true }
         }
     }
 
+    private func pick(_ item: Item) {
+        // Reihenfolge wichtig: erst `selected`, dann `query` – der onChange-Handler
+        // erkennt so die programmatische Änderung.
+        selected = item
+        query = item.name
+        unit = item.defaultUnit
+        // Ein aktiver Zonen-Filter hat Vorrang vor der Lieblingszone des Artikels.
+        if fixedZone == nil {
+            zone = ZoneManager.shared.resolve(item.preferredZone)
+        }
+        matches = []
+    }
+
     private func commit() {
+        guard canCommit else { return }
         let item: Item
         if let selected {
             item = selected
         } else {
-            item = Catalog.findOrCreateItem(named: query, unit: unit, zone: zone, context: context)
+            item = Catalog.findOrCreateItem(named: trimmedQuery, unit: unit, zone: zone, context: context)
         }
         switch destination {
-        case .inventory(let fixedZone):
+        case .inventory:
             _ = Stock.add(
                 item: item,
                 amount: amount,
                 unit: unit,
-                zone: fixedZone ?? zone,
+                zone: zone,
                 bestBefore: hasBestBefore ? bestBefore : nil,
+                recordPurchase: true,
                 context: context
             )
         case .shoppingList:
