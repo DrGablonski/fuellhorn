@@ -4,8 +4,54 @@ import Foundation
 enum UnitPresets {
     static let all: [String] = [
         "Stück", "Packung", "Beutel", "Flasche", "Bund", "Dose", "Glas",
-        "Rolle", "Karton", "Tüte", "kg", "g", "L", "ml",
+        "Rolle", "Karton", "Tüte", "Becher", "kg", "g", "L", "ml",
     ]
+
+    /// Schrittweite für Stepper/Mengenwahl: Gramm/Milliliter in 50er-Schritten,
+    /// Kilogramm/Liter in halben Schritten, sonst ganze Einheiten.
+    static func step(for unit: String) -> Double {
+        switch unit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "g", "ml": return 50
+        case "kg", "l": return 0.5
+        default: return 1
+        }
+    }
+
+    /// Sinnvolle Obergrenze für die Mengeneingabe.
+    static func upperBound(for unit: String) -> Double {
+        switch unit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "g", "ml": return 5000
+        default: return 99
+        }
+    }
+
+    /// Faktor von der Einheit in ihre Basiseinheit (kg → g, L → ml: 1000), sonst 1.
+    static func baseFactor(of unit: String) -> Double {
+        switch unit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "kg", "l": return 1000
+        default: return 1
+        }
+    }
+
+    /// Rechnet Menge + Einheit in eine vergleichbare Basiseinheit um:
+    /// kg → g, L/l → ml (Groß-/Kleinschreibung egal); „g“ und „ml“ bleiben.
+    /// Alle anderen Einheiten (Stück, Packung …) bleiben unverändert (nur getrimmt).
+    static func normalized(amount: Double, unit: String) -> (amount: Double, unit: String) {
+        let trimmed = unit.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch trimmed.lowercased() {
+        case "kg": return (amount * 1000, "g")
+        case "g": return (amount, "g")
+        case "l": return (amount * 1000, "ml")
+        case "ml": return (amount, "ml")
+        default: return (amount, trimmed)
+        }
+    }
+
+    /// Vergleichsschlüssel einer Einheit: gleiche Schlüssel = direkt vergleichbar
+    /// („kg“ und „G“ → „g“, „Stück“ und „stück“ → „stück“).
+    static func unitKey(_ unit: String) -> String {
+        normalized(amount: 0, unit: unit).unit.lowercased()
+    }
 }
 
 /// Formatierung aller Datumsangaben, mütterlich-klar auf Deutsch.
@@ -57,16 +103,16 @@ enum FHDate {
     }
 }
 
-/// anzeige-friendly Zahlen: 1.0 → "1", 0.5 → "1/2", 1.5 → "1,5" …
+/// Anzeige-freundliche Zahlen auf Deutsch: ganzzahlig → "3", sonst höchstens
+/// zwei Nachkommastellen mit Komma und ohne nachgestellte Nullen
+/// (0,5 / 1,25 / 2,5). 2,996 wird nach dem Runden zu "3".
 enum FHAmount {
     static func string(_ value: Double) -> String {
-        if value == value.rounded() { return String(Int(value)) }
-        let frac = value.truncatingRemainder(dividingBy: 1)
-        if abs(frac - 0.5) < 0.01 {
-            let whole = Int(value)
-            return whole > 0 ? "\(whole)+1/2" : "1/2"
-        }
-        let s = String(format: "%.1f", value)
-        return s.replacingOccurrences(of: ".", with: ",")
+        guard value.isFinite, abs(value) < 1_000_000_000 else { return "0" }
+        let rounded = (value * 100).rounded() / 100
+        if rounded == rounded.rounded() { return String(Int(rounded)) }
+        var text = String(format: "%.2f", rounded)
+        if text.hasSuffix("0") { text.removeLast() }
+        return text.replacingOccurrences(of: ".", with: ",")
     }
 }

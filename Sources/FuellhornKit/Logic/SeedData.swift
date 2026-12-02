@@ -1,38 +1,71 @@
 import Foundation
+import os
 import SwiftData
 
 /// Startdaten und Demo-Modus.
 enum SeedData {
     /// Legt beim ersten Start den Artikelkatalog an (Grundnahrungsmittel, Haushaltsklassiker).
-    /// Idempotent: macht nichts, wenn schon Artikel existieren.
+    /// Idempotent: macht nichts, wenn schon Artikel existieren. Ein FEHLGESCHLAGENER Fetch
+    /// gilt nicht als „leer“ – sonst würde der Katalog doppelt angelegt bzw. per Unique-Upsert
+    /// bestehende Artikel überschrieben.
     static func seedIfNeeded(context: ModelContext) {
-        let existing = (try? context.fetch(FetchDescriptor<Item>())) ?? []
-        guard existing.isEmpty else { return }
+        let existingCount: Int
+        do {
+            existingCount = try context.fetchCount(FetchDescriptor<Item>())
+        } catch {
+            fhStoreLog.error("Katalog-Prüfung fehlgeschlagen, Seed übersprungen: \(error, privacy: .public)")
+            return
+        }
+        guard existingCount == 0 else { return }
         for seed in catalog {
-            context.insert(Item(
-                name: seed.name,
-                aliases: seed.aliases,
-                defaultUnit: seed.unit,
-                preferredZone: seed.zone,
-                systemSymbol: seed.symbol,
-                isStaple: seed.staple
-            ))
+            context.insert(makeItem(seed))
         }
         context.fhSave()
     }
 
+    private static func makeItem(_ seed: SeedItem) -> Item {
+        Item(
+            name: seed.name,
+            aliases: seed.aliases,
+            defaultUnit: seed.unit,
+            preferredZone: seed.zone,
+            systemSymbol: seed.symbol,
+            isStaple: seed.staple
+        )
+    }
+
     /// Fügt realistische Demo-Daten hinzu (Vorrat + Kaufhistorie + MHD-Fälle),
     /// damit die App sofort lebendig aussieht. Nur aus Onboarding/Einstellungen.
-    /// Idempotent: macht nichts, wenn schon Kaufhistorie existiert.
-    static func addDemoData(context: ModelContext) {
-        let existingPurchases = (try? context.fetch(FetchDescriptor<PurchaseRecord>())) ?? []
-        guard existingPurchases.isEmpty else { return }
+    /// Demo-Einträge sind immer eigene Einträge mit `isDemoData = true` (nie mit echten
+    /// Mengen zusammengefasst), damit `removeDemoData` nur sie entfernt.
+    /// Idempotent: macht nichts, wenn bereits Demodaten existieren – echte Käufe stören nicht.
+    /// - Returns: `true`, wenn Demodaten angelegt und gespeichert wurden.
+    @discardableResult
+    static func addDemoData(context: ModelContext) -> Bool {
+        guard !hasDemoData(context: context) else { return false }
         seedIfNeeded(context: context)
 
-        func item(_ name: String) -> Item? {
-            let all = (try? context.fetch(FetchDescriptor<Item>())) ?? []
-            return all.first { $0.name == name }
+        // Katalog einmal laden; fehlt ein Demo-Artikel (vom Nutzer gelöscht/umbenannt),
+        // wird er aus dem Seed-Katalog nachgelegt, damit der Button nie still nichts tut.
+        // Fetch-Fehler NICHT als leeren Katalog werten (sonst Upsert über bestehende Artikel).
+        var byName: [String: Item] = [:]
+        do {
+            for it in try context.fetch(FetchDescriptor<Item>()) {
+                byName[it.name.lowercased()] = it
+            }
+        } catch {
+            fhStoreLog.error("Demodaten: Katalog nicht lesbar: \(error, privacy: .public)")
+            return false
         }
+        func item(_ name: String) -> Item? {
+            if let found = byName[name.lowercased()] { return found }
+            guard let seed = catalog.first(where: { $0.name == name }) else { return nil }
+            let created = makeItem(seed)
+            context.insert(created)
+            byName[name.lowercased()] = created
+            return created
+        }
+        var inserted = false
         func buy(_ name: String, _ amount: Double, unitOverride: String? = nil, zoneOverride: Zone? = nil, daysAgo: Int) {
             guard let it = item(name) else { return }
             let date = Calendar.current.date(byAdding: .day, value: -daysAgo, to: .now) ?? .now
@@ -44,6 +77,7 @@ enum SeedData {
                 date: date,
                 isDemoData: true
             ))
+            inserted = true
         }
         func stock(_ name: String, _ amount: Double, bestInDays: Int? = nil, zoneOverride: Zone? = nil) {
             guard let it = item(name) else { return }
@@ -56,6 +90,7 @@ enum SeedData {
                 bestBefore: best,
                 isDemoData: true
             ))
+            inserted = true
         }
 
         // Kaufhistorie über die letzten ~90 Tage mit glaubwürdigen Intervallen.
@@ -93,15 +128,22 @@ enum SeedData {
         for (name, amount) in [("Müllbeutel", 1.0), ("Küchenrolle", 2.0), ("Duschgel", 1.0)] {
             guard let it = item(name) else { continue }
             context.insert(ShoppingEntry(item: it, amount: amount, unit: it.defaultUnit, isDemoData: true))
+            inserted = true
         }
 
-        context.fhSave()
+        guard inserted else { return false }
+        return context.fhSave()
     }
 
-    /// Enthält der Datenspeicher Demo-Käufe (abhängig vom Demodaten-Button im „Mehr“-Tab)?
+    /// Enthält der Datenspeicher noch Demodaten (Käufe, Vorrat oder Einkaufszettel)?
+    /// Steuert den Demodaten-Button im „Mehr“-Tab.
     static func hasDemoData(context: ModelContext) -> Bool {
         let purchases = (try? context.fetch(FetchDescriptor<PurchaseRecord>())) ?? []
-        return purchases.contains { $0.isDemoData == true }
+        if purchases.contains(where: { $0.isDemoData == true }) { return true }
+        let inventory = (try? context.fetch(FetchDescriptor<InventoryEntry>())) ?? []
+        if inventory.contains(where: { $0.isDemoData == true }) { return true }
+        let shopping = (try? context.fetch(FetchDescriptor<ShoppingEntry>())) ?? []
+        return shopping.contains(where: { $0.isDemoData == true })
     }
 
     /// Entfernt Demo-Käufe, Demo-Vorrat und Demo-Einkaufszettel wieder

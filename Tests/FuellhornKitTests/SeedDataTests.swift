@@ -73,6 +73,33 @@ final class SeedDataTests: XCTestCase {
         }
     }
 
+    func testAddDemoDataWorksDespiteRealPurchases() {
+        let context = makeContext()
+        SeedData.seedIfNeeded(context: context)
+        let items = (try? context.fetch(FetchDescriptor<Item>())) ?? []
+        guard let realItem = items.first else { return XCTFail("Katalog fehlt") }
+        // Echter Kauf vorhanden – früher hat das „Demodaten laden“ still blockiert.
+        Stock.add(item: realItem, amount: 1, unit: realItem.defaultUnit, zone: realItem.preferredZone,
+                  recordPurchase: true, context: context)
+        XCTAssertFalse(SeedData.hasDemoData(context: context))
+
+        XCTAssertTrue(SeedData.addDemoData(context: context))
+        XCTAssertTrue(SeedData.hasDemoData(context: context))
+        XCTAssertFalse(SeedData.addDemoData(context: context), "zweiter Aufruf legt nichts an")
+    }
+
+    func testAddDemoDataRecreatesMissingCatalogItems() {
+        let context = makeContext()
+        // Katalog existiert, aber ohne die Demo-Artikel (z. B. vom Nutzer gelöscht).
+        Catalog.findOrCreateItem(named: "Eigener Artikel", context: context)
+        XCTAssertTrue(SeedData.addDemoData(context: context))
+        let items = (try? context.fetch(FetchDescriptor<Item>())) ?? []
+        XCTAssertTrue(items.contains { $0.name == "Milch" })
+        let inventory = (try? context.fetch(FetchDescriptor<InventoryEntry>())) ?? []
+        XCTAssertTrue(inventory.allSatisfy { $0.isDemoData == true })
+        XCTAssertFalse(inventory.isEmpty)
+    }
+
     func testRemoveDemoDataKeepsCatalogAndUserData() {
         let context = makeContext()
         SeedData.addDemoData(context: context)

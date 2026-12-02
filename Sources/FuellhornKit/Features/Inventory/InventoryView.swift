@@ -12,6 +12,8 @@ struct InventoryView: View {
     @State private var selectedZone: Zone?
     @State private var search = ""
     @State private var showQuickAdd = false
+    /// Eintrag, dessen Bearbeitungsblatt offen ist – EIN Blatt für die ganze Liste.
+    @State private var editingEntry: InventoryEntry?
 
     var body: some View {
         NavigationStack {
@@ -31,7 +33,15 @@ struct InventoryView: View {
             .sheet(isPresented: $showQuickAdd) {
                 QuickAddItemSheet(destination: .inventory(zone: selectedZone))
             }
+            .sheet(item: $editingEntry) { entry in
+                InvEntryEditSheet(entry: entry)
+            }
             .searchable(text: $search, prompt: "Suchen …")
+            // Filter auf eine inzwischen ausgeblendete Zone zurücksetzen –
+            // sonst bliebe die Liste leer, ohne sichtbaren Chip zum Abwählen.
+            .onChange(of: zoneManager.visibleZones) { _, visible in
+                if let selectedZone, !visible.contains(selectedZone) { self.selectedZone = nil }
+            }
         }
     }
 
@@ -64,23 +74,27 @@ struct InventoryView: View {
                 }
             }
             .fhInsetStyle()
-            .fhBottomScrollInset(88)
+            .fhBottomScrollInset(FH.fabScrollClearance + FH.pad)
         } else {
             List {
                 ForEach(zoneGroups(in: shown)) { group in
                     Section {
                         ForEach(group.entries) { entry in
-                            InvEntryRow(entry: entry)
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button(role: .destructive) {
+                            InvEntryRow(
+                                entry: entry,
+                                onIncrease: { change(entry, by: +1) },
+                                onDecrease: { change(entry, by: -1) },
+                                onEdit: { editingEntry = entry }
+                            )
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    withAnimation(FH.anim) {
                                         Stock.remove(entry, context: context)
-                                    } label: {
-                                        Label("Entfernen", systemImage: "trash")
                                     }
+                                } label: {
+                                    Label("Entfernen", systemImage: "trash")
                                 }
-                                .sheet(isPresented: editBinding(for: entry)) {
-                                    InvEntryEditSheet(entry: entry)
-                                }
+                            }
                         }
                     } header: {
                         HStack {
@@ -95,7 +109,7 @@ struct InventoryView: View {
             }
             .fhInsetStyle()
             .animation(FH.anim, value: shown.map(\.persistentModelID))
-            .fhBottomScrollInset(88)
+            .fhBottomScrollInset(FH.fabScrollClearance + FH.pad)
         }
     }
 
@@ -128,7 +142,8 @@ struct InventoryView: View {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
         return entries
             .filter { entry in
-                guard visible.contains(entry.zone) else { return false }
+                // Gerade gelöschte Objekte nicht mehr anfassen (SwiftData-Absturzgefahr).
+                guard entry.fhIsAlive, visible.contains(entry.zone) else { return false }
                 if let selectedZone, entry.zone != selectedZone { return false }
                 if !q.isEmpty {
                     let name = entry.displayName.lowercased()
@@ -159,17 +174,19 @@ struct InventoryView: View {
         }
     }
 
-    private func editBinding(for entry: InventoryEntry) -> Binding<Bool> {
-        Binding(
-            get: { editingID == entry.persistentModelID },
-            set: { newValue in
-                if newValue { editingID = entry.persistentModelID }
-                else if editingID == entry.persistentModelID { editingID = nil }
-            }
-        )
+    /// ± in der Zeile: eine Schrittweite der Einheit (1 Stück, 50 g, 1/2 kg).
+    /// Ändert genau DIESEN Eintrag (nicht `Stock.add`, das bei abweichendem MHD
+    /// oder Demo-Einträgen einen neuen Eintrag anlegen würde).
+    /// Alle Werte werden vor dem Schreiben gelesen – nach einem Löschen fasst
+    /// diese Funktion das Objekt nicht mehr an.
+    private func change(_ entry: InventoryEntry, by direction: Double) {
+        guard entry.fhIsAlive else { return }
+        let step = UnitPresets.step(for: entry.unit)
+        let newAmount = ((entry.amount + direction * step) * 1000).rounded() / 1000
+        withAnimation(FH.anim) {
+            Stock.setAmount(entry, amount: newAmount, context: context)
+        }
     }
-
-    @State private var editingID: PersistentIdentifier?
 }
 
 // MARK: - Zonen-Filterleiste
@@ -211,46 +228,78 @@ private struct InvZoneFilterBar: View {
 
 // MARK: - Zeile
 
+/// Reine Anzeige-Zeile: alle Werte werden beim Erzeugen aus dem Modell kopiert,
+/// der `body` liest das (evtl. gleich gelöschte) SwiftData-Objekt nie selbst.
 private struct InvEntryRow: View {
-    var entry: InventoryEntry
-    @Environment(\.modelContext) private var context
+    let name: String
+    let amountText: String
+    let bestText: String?
+    let expiryColor: Color
+    let symbol: String
+    let zone: Zone
+    let stepText: String
+    let onIncrease: () -> Void
+    let onDecrease: () -> Void
+    let onEdit: () -> Void
+
+    init(
+        entry: InventoryEntry,
+        onIncrease: @escaping () -> Void,
+        onDecrease: @escaping () -> Void,
+        onEdit: @escaping () -> Void
+    ) {
+        name = entry.displayName
+        amountText = "\(FHAmount.string(entry.amount)) \(entry.unit)"
+        bestText = FHDate.bestBeforeString(entry.bestBefore)
+        expiryColor = InvEntryRow.color(forBestBefore: entry.bestBefore)
+        symbol = entry.item?.systemSymbol ?? "cart"
+        zone = entry.zone
+        stepText = "\(FHAmount.string(UnitPresets.step(for: entry.unit))) \(entry.unit)"
+        self.onIncrease = onIncrease
+        self.onDecrease = onDecrease
+        self.onEdit = onEdit
+    }
 
     var body: some View {
-        let item = entry.item
         HStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(FH.zoneColorSoft(entry.zone))
-                    .frame(width: 44, height: 44)
-                Image(systemName: item?.systemSymbol ?? "cart")
-                    .font(.system(size: 20))
-                    .foregroundStyle(FH.zoneColor(entry.zone))
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.displayName)
-                    .font(.headline)
-                    .lineLimit(2)
-                HStack(spacing: 6) {
-                    Text("\(FHAmount.string(entry.amount)) \(entry.unit)")
-                    if let bestText = FHDate.bestBeforeString(entry.bestBefore) {
-                        Text("·")
-                        Text(bestText)
-                            .foregroundStyle(expiryColor)
+            // Antippen von Symbol/Name öffnet das Bearbeiten-Blatt; ± bleiben eigene Knöpfe.
+            Button(action: onEdit) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle()
+                            .fill(FH.zoneColorSoft(zone))
+                            .frame(width: 44, height: 44)
+                        Image(systemName: symbol)
+                            .font(.system(size: 20))
+                            .foregroundStyle(FH.zoneColor(zone))
                     }
-                }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            }
 
-            Spacer(minLength: 8)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(2)
+                        HStack(spacing: 6) {
+                            Text(amountText)
+                            if let bestText {
+                                Text("·")
+                                Text(bestText)
+                                    .foregroundStyle(expiryColor)
+                            }
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    }
+
+                    Spacer(minLength: 8)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.fhPressable)
+            .accessibilityHint("Öffnet die Bearbeitung")
 
             VStack(spacing: 4) {
-                Button {
-                    withAnimation(FH.anim) {
-                        Stock.add(item: item, amount: 1, unit: entry.unit, zone: entry.zone, context: context)
-                    }
-                } label: {
+                Button(action: onIncrease) {
                     Image(systemName: "plus.circle")
                         .font(.system(size: 26))
                         .frame(width: 34, height: 34)
@@ -258,14 +307,9 @@ private struct InvEntryRow: View {
                 }
                 .buttonStyle(.fhPressable)
                 .foregroundStyle(FH.accent)
-                .disabled(item == nil)
-                .accessibilityLabel("Eine Einheit mehr von \(entry.displayName)")
+                .accessibilityLabel("\(stepText) mehr von \(name)")
 
-                Button {
-                    withAnimation(FH.anim) {
-                        Stock.consume(entry, amount: 1, context: context)
-                    }
-                } label: {
+                Button(action: onDecrease) {
                     Image(systemName: "minus.circle")
                         .font(.system(size: 26))
                         .frame(width: 34, height: 34)
@@ -273,15 +317,14 @@ private struct InvEntryRow: View {
                 }
                 .buttonStyle(.fhPressable)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("Eine Einheit weniger von \(entry.displayName)")
+                .accessibilityLabel("\(stepText) weniger von \(name)")
             }
         }
-        .contentShape(Rectangle())
         .padding(.vertical, 4)
     }
 
-    private var expiryColor: Color {
-        guard let best = entry.bestBefore else { return .secondary }
+    private static func color(forBestBefore bestBefore: Date?) -> Color {
+        guard let best = bestBefore else { return .secondary }
         let d = FHDate.daysUntil(best)
         if d <= 1 { return FH.danger }
         if d <= 3 { return FH.warning }
@@ -289,37 +332,46 @@ private struct InvEntryRow: View {
     }
 }
 
-// Erweiterung: Stock.add mit optionalem Item (Zeile ohne Artikel deaktivieren).
-private extension Stock {
-    static func add(item: Item?, amount: Double, unit: String, zone: Zone, context: ModelContext) {
-        guard let item else { return }
-        _ = Stock.add(item: item, amount: amount, unit: unit, zone: zone, context: context)
-    }
-}
-
 // MARK: - Bearbeitungsblatt
 
+/// Menge, Einheit, Lagerort und MHD eines Vorratseintrags ändern.
+/// Startwerte werden im `init` kopiert; der `body` liest `entry` nie, denn
+/// `Stock.update` kann den Eintrag beim Zusammenfassen löschen.
 private struct InvEntryEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
     @ObservedObject private var zoneManager = ZoneManager.shared
 
-    var entry: InventoryEntry
+    let entry: InventoryEntry
+    private let title: String
+    private let originalUnit: String
 
-    @State private var amount: Double = 1
-    @State private var unit: String = "Stück"
-    @State private var zone: Zone = .pantry
-    @State private var hasBestBefore = false
-    @State private var bestBefore = Date.now
+    @State private var amount: Double
+    @State private var unit: String
+    @State private var zone: Zone
+    @State private var hasBestBefore: Bool
+    @State private var bestBefore: Date
+
+    init(entry: InventoryEntry) {
+        self.entry = entry
+        let alive = entry.fhIsAlive
+        let best = alive ? entry.bestBefore : nil
+        title = alive ? entry.displayName : ""
+        originalUnit = alive ? entry.unit : "Stück"
+        _amount = State(initialValue: alive ? entry.amount : 1)
+        _unit = State(initialValue: alive ? entry.unit : "Stück")
+        _zone = State(initialValue: ZoneManager.shared.resolve(alive ? entry.zone : .pantry))
+        _hasBestBefore = State(initialValue: best != nil)
+        _bestBefore = State(initialValue: best
+            ?? Calendar.current.date(byAdding: .day, value: 7, to: .now) ?? .now)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Menge") {
                     AmountStepper(amount: $amount, unit: unit)
-                    Picker("Einheit", selection: $unit) {
-                        ForEach(UnitPresets.all, id: \.self) { Text($0).tag($0) }
-                    }
+                    UnitPicker(selection: $unit, keeping: originalUnit)
                 }
 
                 Section("Lagerort") {
@@ -329,22 +381,32 @@ private struct InvEntryEditSheet: View {
                         }
                     }
                     .pickerStyle(.menu)
+                }
 
+                Section {
                     Toggle("Haltbarkeitsdatum", isOn: $hasBestBefore)
                     if hasBestBefore {
                         DatePicker("MHD", selection: $bestBefore, displayedComponents: .date)
                     }
+                } footer: {
+                    Text("Schalter aus = kein Haltbarkeitsdatum.")
                 }
 
                 Section {
                     Button("Aus dem Vorrat entfernen", role: .destructive) {
-                        Stock.remove(entry, context: context)
                         dismiss()
+                        guard entry.fhIsAlive else { return }
+                        withAnimation(FH.anim) {
+                            Stock.remove(entry, context: context)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                 }
             }
-            .navigationTitle(entry.displayName)
+            .onChange(of: unit) { _, newUnit in
+                amount = AmountStepper.clamped(amount, unit: newUnit)
+            }
+            .navigationTitle(title)
             .fhTitleMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -353,26 +415,24 @@ private struct InvEntryEditSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Speichern") { save() }
                         .fontWeight(.semibold)
+                        .disabled(amount <= 0)
                 }
-            }
-            .onAppear {
-                amount = entry.amount
-                unit = entry.unit
-                zone = entry.zone
-                hasBestBefore = entry.bestBefore != nil
-                bestBefore = entry.bestBefore
-                    ?? Calendar.current.date(byAdding: .day, value: 7, to: .now) ?? .now
             }
         }
     }
 
     private func save() {
-        entry.unit = unit
-        entry.zone = zone
-        entry.bestBefore = hasBestBefore ? bestBefore : nil
-        entry.updatedAt = .now
-        Stock.setAmount(entry, amount: amount, context: context)
-        context.fhSave()
         dismiss()
+        guard entry.fhIsAlive else { return }
+        withAnimation(FH.anim) {
+            _ = Stock.update(
+                entry,
+                amount: amount,
+                unit: unit,
+                zone: zone,
+                bestBefore: hasBestBefore ? bestBefore : nil,
+                context: context
+            )
+        }
     }
 }

@@ -1,61 +1,77 @@
 import SwiftUI
 import SwiftData
 
-/// Tab „Einkaufsliste“: oben schnell eintippen, darunter nach Lagerzonen
-/// sortierte Punkte mit Anhaken, „Ins Lager“ und gelöschten Gekauft-Resten.
+/// Tab „Einkaufsliste“: nach Lagerzonen sortierte Punkte mit Abhaken, „Ins Lager“
+/// und Gekauft-Resten. Unten am Rand sitzt dauerhaft die Eingabezeile: antippen,
+/// eintippen, Enter – und gleich der nächste Artikel. Einträge, deren Zone
+/// ausgeblendet ist, stehen in der letzten Gruppe „Weitere“.
 struct ShoppingListView: View {
     @Environment(\.modelContext) private var context
     @Query private var entries: [ShoppingEntry]
     @ObservedObject private var zoneManager = ZoneManager.shared
 
+    private static let defaultUnit = "Stück"
+
     @State private var quickText = ""
     @State private var suggestions: [Item] = []
     @State private var showQuickAdd = false
     @State private var showClearConfirm = false
-    @State private var editingID: PersistentIdentifier?
+    /// Eintrag, dessen Bearbeitungsblatt offen ist – EIN Blatt für die ganze Liste.
+    @State private var editingEntry: ShoppingEntry?
     /// Feiert den Moment, in dem der letzte offene Eintrag abgehakt wird.
     @State private var celebrate = false
-    /// Dauerhafte Eingabezeile am Ende der Liste.
+    /// Dauerhafte Eingabezeile am unteren Rand.
     @FocusState private var addFocused: Bool
-    @State private var quickUnit = "Stück"
-    /// true, sobald die Einheit bewusst gewählt wurde (sonst gilt die Katalog-Standardmenge).
+    @State private var quickUnit = ShoppingListView.defaultUnit
+    /// true, sobald die Einheit bewusst gewählt wurde (sonst gilt die Katalog-Standardeinheit).
     @State private var unitTouched = false
     /// Kurzes Erfolg-Beben für jeden schnell hinzugefügten Artikel.
     @State private var addedPulse = 0
 
-    /// Anzahl der noch nicht gekauften Einträge – Trigger für die Celebration.
-    private var openCount: Int { entries.filter { !$0.isBought }.count }
+    /// Nur Einträge, die noch existieren – gerade gelöschte Objekte nicht mehr anfassen.
+    private var liveEntries: [ShoppingEntry] { entries.filter { $0.fhIsAlive } }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 headerLine
-                if entries.count > 1 {
+                if liveEntries.count > 1 {
                     progressBar
                 }
                 content
             }
+            // Der FAB hängt am Inhalt (vor dem safeAreaInset) und sitzt damit
+            // automatisch knapp über der Eingabezeile – ohne festen Versatz.
+            .overlay(alignment: .bottomTrailing) {
+                if !addFocused {
+                    FabButton(accessibilityLabel: "Neuer Artikel") {
+                        showQuickAdd = true
+                    }
+                    .padding(.horizontal, FH.pad)
+                    .padding(.bottom, FH.fabBottomPad)
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+                }
+            }
+            .animation(FH.anim, value: addFocused)
+            // EINE Eingabezeile für leere und gefüllte Liste: gleiche Identität,
+            // der Fokus bleibt beim ersten Artikel erhalten.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                adderBar
+            }
             .overlay {
                 if celebrate {
                     celebration
+                        .allowsHitTesting(false)
                 }
             }
             .navigationTitle("Einkaufsliste")
-            .overlay(alignment: .bottomTrailing) {
-                FabButton(accessibilityLabel: "Neuer Artikel") {
-                    showQuickAdd = true
-                }
-                .padding(.horizontal, FH.pad)
-                // Leere Liste: die Eingabekarte sitzt am unteren Rand – der Knopf knapp darüber.
-                .padding(.bottom, entries.isEmpty ? FH.fabBottomPad + 64 : FH.fabBottomPad)
-            }
             .toolbar {
                 ToolbarItem(placement: .fhLeading) {
                     Menu {
                         Button("Liste leeren", role: .destructive) {
                             showClearConfirm = true
                         }
-                        .disabled(entries.isEmpty)
+                        .disabled(liveEntries.isEmpty)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -65,6 +81,9 @@ struct ShoppingListView: View {
             .sheet(isPresented: $showQuickAdd) {
                 QuickAddItemSheet(destination: .shoppingList)
             }
+            .sheet(item: $editingEntry) { entry in
+                ListEntryEditSheet(entry: entry)
+            }
             .confirmationDialog(
                 "Wirklich die ganze Liste löschen?",
                 isPresented: $showClearConfirm,
@@ -73,24 +92,31 @@ struct ShoppingListView: View {
                 Button("Liste leeren", role: .destructive) { clearList() }
                 Button("Abbrechen", role: .cancel) {}
             }
-            .onChange(of: openCount) { old, new in
-                // Genau ein Moment: der letzte offene Eintrag wurde abgehakt.
-                guard old > 0, new == 0, !entries.isEmpty, !celebrate else { return }
-                withAnimation(FH.animSpring) { celebrate = true }
-                Task {
-                    try? await Task.sleep(for: .seconds(1.8))
-                    withAnimation(FH.anim) { celebrate = false }
-                }
-            }
-            .sensoryFeedback(.success, trigger: celebrate)
+            // Nur beim Übergang auf true – nicht noch einmal beim Ausblenden.
+            .sensoryFeedback(.success, trigger: celebrate) { old, new in !old && new }
         }
     }
 
-    // MARK: - Schnelleingabe als dauerhafte Liste-Zeile
+    // MARK: - Schnelleingabe am unteren Rand
+
+    /// Vorschläge (falls vorhanden) direkt über der Eingabekarte.
+    private var adderBar: some View {
+        VStack(spacing: FH.padSM) {
+            if !suggestions.isEmpty, !quickText.isEmpty {
+                suggestionCard
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            adderCard
+        }
+        .padding(.horizontal, FH.pad)
+        .padding(.vertical, FH.padSM)
+        .background(Color.fhGroupedBackground)
+        .animation(FH.anim, value: suggestions)
+    }
 
     /// Sieht aus wie ein Listeintrag, nur leer: antippen, eintippen, Enter –
     /// der Artikel ist drin und das Feld sofort wieder bereit für den nächsten.
-    private var adderRowContent: some View {
+    private var adderCard: some View {
         HStack(spacing: 12) {
             Image(systemName: "plus.circle.fill")
                 .font(.system(size: 26))
@@ -98,7 +124,7 @@ struct ShoppingListView: View {
                 .symbolEffect(.bounce, value: addedPulse)
                 .accessibilityHidden(true)
             TextField("Nächsten Artikel eintippen …", text: $quickText)
-                .font(.system(size: 17, weight: .medium))
+                .font(.body.weight(.medium))
                 .focused($addFocused)
                 .submitLabel(.done)
                 .onSubmit(quickAdd)
@@ -119,28 +145,28 @@ struct ShoppingListView: View {
             }
             unitMenu
         }
-        .contentShape(Rectangle())
+        .padding(12)
+        .background(FH.cardBackground, in: RoundedRectangle(cornerRadius: FH.cardRadius, style: .continuous))
         .sensoryFeedback(.success, trigger: addedPulse)
     }
 
-    /// Als letzte Zeile in der Listen-Karte.
-    private var adderRow: some View {
-        adderRowContent
-            .padding(.vertical, 4)
-    }
-
-    /// Dieselbe Zeile als frei stehende Karte – unter dem leeren Zustand.
-    private var adderCard: some View {
-        adderRowContent
-            .padding(12)
-            .background(FH.cardBackground, in: RoundedRectangle(cornerRadius: FH.cardRadius, style: .continuous))
+    /// Picker-Auswahl zählt als „bewusst gewählt“ – das programmatische
+    /// Zurücksetzen nach dem Hinzufügen dagegen nicht (kein onChange).
+    private var quickUnitSelection: Binding<String> {
+        Binding(
+            get: { quickUnit },
+            set: { newValue in
+                quickUnit = newValue
+                unitTouched = true
+            }
+        )
     }
 
     /// Mini-Auswahl für Stück/Einheit – wird nur übernommen, wenn man sie bewusst antippt.
     private var unitMenu: some View {
         Menu {
-            Picker("Einheit", selection: $quickUnit) {
-                ForEach(UnitPresets.all, id: \.self) { unit in
+            Picker("Einheit", selection: quickUnitSelection) {
+                ForEach(fhUnitOptions(including: [quickUnit]), id: \.self) { unit in
                     Text(unit).tag(unit)
                 }
             }
@@ -148,7 +174,7 @@ struct ShoppingListView: View {
         } label: {
             HStack(spacing: 3) {
                 Text(quickUnit)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .lineLimit(1)
                     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 Image(systemName: "chevron.up.chevron.down")
@@ -160,21 +186,19 @@ struct ShoppingListView: View {
             .background(unitTouched ? FH.accent.opacity(0.14) : Color.secondary.opacity(0.12), in: Capsule())
         }
         .buttonStyle(.plain)
-        .onChange(of: quickUnit) { _, _ in unitTouched = true }
         .accessibilityLabel("Einheit wählen, aktuell \(quickUnit)")
     }
 
-    /// Katalogvorschläge direkt über der Eingabezeile.
-    @ViewBuilder
-    private var suggestionRows: some View {
-        if !suggestions.isEmpty, !quickText.isEmpty {
+    /// Katalogvorschläge als kleine Karte über der Eingabezeile.
+    private var suggestionCard: some View {
+        VStack(spacing: 0) {
             ForEach(suggestions) { item in
+                if item.persistentModelID != suggestions.first?.persistentModelID {
+                    Divider()
+                        .padding(.leading, 12)
+                }
                 Button {
-                    addToList(item, amount: 1, unit: unitTouched ? quickUnit : item.defaultUnit)
-                    quickText = ""
-                    suggestions = []
-                    addedPulse += 1
-                    addFocused = true
+                    pickSuggestion(item)
                 } label: {
                     HStack {
                         Label(item.name, systemImage: item.systemSymbol)
@@ -182,37 +206,63 @@ struct ShoppingListView: View {
                         Spacer()
                         ZoneBadge(zone: item.preferredZone)
                     }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.fhPressable)
-                .transition(.opacity)
             }
+        }
+        .background(FH.cardBackground, in: RoundedRectangle(cornerRadius: FH.cardRadius, style: .continuous))
+    }
+
+    /// Enter: Text als Artikel übernehmen (exakter Treffer oder neu anlegen).
+    private func quickAdd() {
+        let text = quickText.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Leeres Enter: nichts tun – die Tastatur darf sich dann schließen.
+        guard !text.isEmpty else { return }
+        let item = suggestions.first(where: { $0.name.lowercased() == text.lowercased() })
+            ?? Catalog.findOrCreateItem(named: text, context: context)
+        addToList(item)
+        finishQuickAdd()
+    }
+
+    /// Vorschlag antippen: gleicher Weg wie Enter.
+    private func pickSuggestion(_ item: Item) {
+        addToList(item)
+        finishQuickAdd()
+    }
+
+    private func addToList(_ item: Item) {
+        let unit = unitTouched ? quickUnit : item.defaultUnit
+        // Eine sinnvolle Startmenge: 1 Stück, aber 50 g statt 1 g.
+        let amount = max(1, UnitPresets.step(for: unit))
+        withAnimation(FH.anim) {
+            _ = ListOps.add(item: item, amount: amount, unit: unit, context: context)
         }
     }
 
-    /// Kein Treffer ausgewählt: Text als neuen Artikel anlegen und sofort ab in die Zone.
-    private func quickAdd() {
-        let text = quickText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        if let exact = suggestions.first(where: { $0.name.lowercased() == text.lowercased() }) {
-            addToList(exact, amount: 1, unit: unitTouched ? quickUnit : exact.defaultUnit)
-        } else {
-            let item = Catalog.findOrCreateItem(named: text, context: context)
-            addToList(item, amount: 1, unit: unitTouched ? quickUnit : item.defaultUnit)
-        }
+    /// Gemeinsamer Abschluss für Enter und Vorschlag: Feld leeren, Einheit
+    /// zurück auf Standard (ohne sie als „bewusst gewählt“ zu markieren), Fokus halten.
+    private func finishQuickAdd() {
         quickText = ""
         suggestions = []
+        quickUnit = ShoppingListView.defaultUnit
         unitTouched = false
-        quickUnit = "Stück"
         addedPulse += 1
         addFocused = true
+        // Enter gibt den Fokus beim TextField ab – im nächsten Durchlauf zurückholen.
+        Task { @MainActor in
+            addFocused = true
+        }
     }
 
     // MARK: - Kopfzeile
 
     private var headerLine: some View {
-        let open = entries.filter { !$0.isBought }.count
-        let bought = entries.filter(\.isBought).count
+        let live = liveEntries
+        let open = live.filter { !$0.isBought }.count
+        let bought = live.filter(\.isBought).count
         return HStack {
             Text(open == 1 ? "Noch 1 Artikel" : "Noch \(open) Artikel")
                 .font(.headline)
@@ -229,8 +279,9 @@ struct ShoppingListView: View {
 
     /// Dezenter Fortschrittsbalken: die Liste soll sichtbar kleiner werden.
     private var progressBar: some View {
-        let total = entries.count
-        let bought = entries.filter(\.isBought).count
+        let live = liveEntries
+        let total = live.count
+        let bought = live.filter(\.isBought).count
         return VStack(spacing: FH.padXS) {
             ProgressView(value: Double(bought), total: Double(total))
                 .tint(FH.accent)
@@ -244,7 +295,7 @@ struct ShoppingListView: View {
 
     // MARK: - Celebration
 
-    /// Der eine Freudenmoment, wenn alles eingekauft ist.
+    /// Der eine Freudenmoment, wenn alles eingekauft ist. Blockiert keine Taps.
     private var celebration: some View {
         ZStack {
             Color.black.opacity(0.12)
@@ -267,67 +318,96 @@ struct ShoppingListView: View {
         .transition(.scale(scale: 0.85).combined(with: .opacity))
     }
 
+    /// Abhaken. Nur wenn damit der LETZTE offene Eintrag erledigt ist, wird gefeiert –
+    /// Löschen oder „Ins Lager“ per Wischen lösen nichts aus.
+    private func markBought(_ entry: ShoppingEntry) {
+        guard entry.fhIsAlive else { return }
+        let id = entry.persistentModelID
+        let othersOpen = liveEntries.contains { !$0.isBought && $0.persistentModelID != id }
+        withAnimation(FH.anim) {
+            ListOps.setBought(entry, true, context: context)
+        }
+        if !othersOpen {
+            startCelebration()
+        }
+    }
+
+    private func startCelebration() {
+        guard !celebrate else { return }
+        withAnimation(FH.animSpring) { celebrate = true }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.8))
+            withAnimation(FH.anim) { celebrate = false }
+        }
+    }
+
     // MARK: - Inhalt
 
     @ViewBuilder private var content: some View {
-        if entries.isEmpty {
-            // Leere Liste: Hinweis mittig, die Eingabekarte fest am unteren Rand –
-            // nicht halbhoch über dem Bildschirm verteilt.
-            VStack(spacing: 0) {
-                Spacer(minLength: 24)
-                EmptyStateView(
-                    symbol: "cart",
-                    title: "Liste ist leer",
-                    subtitle: "Einfach unten den nächsten Artikel eintippen.",
-                    actionTitle: "Jetzt eintippen",
-                    action: { addFocused = true }
-                )
-                Spacer(minLength: 24)
-                adderCard
+        if liveEntries.isEmpty {
+            // Leere Liste: Hinweis mittig. Scrollbar, damit er auf kleinen Geräten
+            // mit offener Tastatur nicht abgeschnitten wird.
+            GeometryReader { proxy in
+                ScrollView {
+                    EmptyStateView(
+                        symbol: "cart",
+                        title: "Liste ist leer",
+                        subtitle: "Einfach unten den nächsten Artikel eintippen.",
+                        actionTitle: addFocused ? nil : "Jetzt eintippen",
+                        action: { addFocused = true }
+                    )
                     .padding(.horizontal, FH.pad)
-                    .padding(.bottom, 8)
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.fhGroupedBackground)
         } else {
             List {
                 ForEach(openZoneGroups) { group in
                     Section {
                         ForEach(group.entries) { entry in
-                            ListOpenRow(entry: entry)
-                                .swipeActions(edge: .leading) {
-                                    Button {
-                                        withAnimation(FH.anim) {
-                                            ListOps.stockIn(entry, context: context)
-                                        }
-                                    } label: {
-                                        Label("Ins Lager", systemImage: "archivebox")
-                                    }
-                                    .tint(FH.accent)
+                            ListOpenRow(
+                                entry: entry,
+                                onToggle: { markBought(entry) },
+                                onEdit: { editingEntry = entry }
+                            )
+                            .swipeActions(edge: .leading) {
+                                Button {
+                                    stockIn(entry)
+                                } label: {
+                                    Label("Ins Lager", systemImage: "archivebox")
                                 }
-                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                    Button(role: .destructive) {
-                                        withAnimation(FH.anim) {
-                                            ListOps.remove(entry, context: context)
-                                        }
-                                    } label: {
-                                        Label("Löschen", systemImage: "trash")
-                                    }
+                                .tint(FH.accent)
+                            }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                Button(role: .destructive) {
+                                    remove(entry)
+                                } label: {
+                                    Label("Löschen", systemImage: "trash")
                                 }
-                                .sheet(isPresented: editBinding(for: entry)) {
-                                    ListEntryEditSheet(entry: entry)
-                                }
+                            }
                         }
                     } header: {
-                        ZoneBadge(zone: group.zone, showName: true)
+                        if let zone = group.zone {
+                            ZoneBadge(zone: zone, showName: true)
+                        } else {
+                            otherZonesBadge
+                        }
                     }
                 }
 
-                let bought = entries.filter(\.isBought).sorted { $0.addedAt < $1.addedAt }
+                let bought = liveEntries.filter(\.isBought).sorted { $0.addedAt < $1.addedAt }
                 if !bought.isEmpty {
                     Section("Gekauft – noch ins Lager") {
                         ForEach(bought) { entry in
-                            ListBoughtRow(entry: entry)
+                            ListBoughtRow(
+                                entry: entry,
+                                onStockIn: { stockIn(entry) },
+                                onDelete: { remove(entry) },
+                                onEdit: { editingEntry = entry }
+                            )
                         }
                         if bought.count > 1 {
                             Button {
@@ -343,47 +423,74 @@ struct ShoppingListView: View {
                         }
                     }
                 }
-
-                Section {
-                    suggestionRows
-                    adderRow
-                }
             }
             .fhInsetStyle()
-            .fhBottomScrollInset(FH.fabBottomPad + 72)
-            .animation(FH.anim, value: suggestions)
-            .animation(FH.anim, value: quickText)
+            .scrollDismissesKeyboard(.interactively)
+            // Eingabezeile rechnet der safeAreaInset ein; hier nur Platz für den FAB.
+            .fhBottomScrollInset(FH.fabScrollClearance)
         }
+    }
+
+    /// Kopf der letzten Gruppe: Einträge aus ausgeblendeten Lagerorten.
+    private var otherZonesBadge: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "tray")
+            Text("Weitere")
+        }
+        .font(.caption.weight(.medium))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Color.secondary.opacity(0.12), in: Capsule())
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Weitere, aus ausgeblendeten Lagerorten")
     }
 
     // MARK: - Datenzugriff
 
     private struct ZoneGroup: Identifiable {
-        var id: Zone { zone }
-        let zone: Zone
+        /// nil = Sammelgruppe „Weitere“ (ausgeblendete Zonen).
+        let zone: Zone?
         let entries: [ShoppingEntry]
+        var id: String { zone?.rawValue ?? "weitere" }
     }
 
+    /// Offene Einträge nach sichtbaren Zonen; alles aus ausgeblendeten Zonen kommt
+    /// in eine letzte Gruppe – Anzeige, Kopfzeile, Badge und „Liste leeren“ stimmen überein.
     private var openZoneGroups: [ZoneGroup] {
         let visible = zoneManager.visibleZones
-        let open = entries
+        let open = liveEntries
             .filter { !$0.isBought }
             .sorted { $0.addedAt < $1.addedAt }
-        return visible.compactMap { zone in
+        var groups: [ZoneGroup] = visible.compactMap { zone in
             let items = open.filter { $0.zone == zone }
             return items.isEmpty ? nil : ZoneGroup(zone: zone, entries: items)
         }
+        let others = open.filter { !visible.contains($0.zone) }
+        if !others.isEmpty {
+            groups.append(ZoneGroup(zone: nil, entries: others))
+        }
+        return groups
     }
 
-    private func addToList(_ item: Item, amount: Double, unit: String) {
+    private func stockIn(_ entry: ShoppingEntry) {
+        guard entry.fhIsAlive else { return }
         withAnimation(FH.anim) {
-            _ = ListOps.add(item: item, amount: amount, unit: unit, context: context)
+            ListOps.stockIn(entry, context: context)
+        }
+    }
+
+    private func remove(_ entry: ShoppingEntry) {
+        guard entry.fhIsAlive else { return }
+        withAnimation(FH.anim) {
+            ListOps.remove(entry, context: context)
         }
     }
 
     private func clearList() {
+        let all = liveEntries
         withAnimation(FH.anim) {
-            for entry in entries {
+            for entry in all {
                 ListOps.remove(entry, context: context)
             }
         }
@@ -391,60 +498,67 @@ struct ShoppingListView: View {
 
     private func stockInAll(_ bought: [ShoppingEntry]) {
         withAnimation(FH.anim) {
-            for entry in bought {
+            for entry in bought where entry.fhIsAlive {
                 ListOps.stockIn(entry, context: context)
             }
-            context.fhSave()
         }
-    }
-
-    private func editBinding(for entry: ShoppingEntry) -> Binding<Bool> {
-        Binding(
-            get: { editingID == entry.persistentModelID },
-            set: { newValue in
-                if newValue { editingID = entry.persistentModelID }
-                else if editingID == entry.persistentModelID { editingID = nil }
-            }
-        )
     }
 }
 
 // MARK: - Offene Zeile
 
+/// Reine Anzeige-Zeile: Werte werden beim Erzeugen kopiert, der `body` liest das
+/// SwiftData-Objekt nie (es kann während der Lösch-Animation schon weg sein).
 private struct ListOpenRow: View {
-    var entry: ShoppingEntry
-    @Environment(\.modelContext) private var context
+    let name: String
+    let amountText: String
+    let symbol: String
+    let onToggle: () -> Void
+    let onEdit: () -> Void
+
+    init(entry: ShoppingEntry, onToggle: @escaping () -> Void, onEdit: @escaping () -> Void) {
+        name = entry.displayName
+        amountText = "\(FHAmount.string(entry.amount)) \(entry.unit)"
+        symbol = entry.item?.systemSymbol ?? "cart"
+        self.onToggle = onToggle
+        self.onEdit = onEdit
+    }
 
     var body: some View {
         HStack(spacing: 12) {
-            Button {
-                withAnimation(FH.anim) {
-                    ListOps.setBought(entry, !entry.isBought, context: context)
-                }
-            } label: {
+            Button(action: onToggle) {
                 Image(systemName: "circle")
                     .font(.system(size: 30, weight: .thin))
                     .foregroundStyle(FH.accent.opacity(0.8))
             }
             .buttonStyle(.fhPressable)
-            .accessibilityLabel("\(entry.displayName) abhaken")
+            .accessibilityLabel("\(name) abhaken")
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.displayName)
-                    .font(.headline)
-                    .lineLimit(2)
-                HStack(spacing: 4) {
-                    Text("\(FHAmount.string(entry.amount)) \(entry.unit)")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Image(systemName: entry.item?.systemSymbol ?? "cart")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+            // Antippen des Textes öffnet das Bearbeiten-Blatt.
+            Button(action: onEdit) {
+                HStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(2)
+                        HStack(spacing: 4) {
+                            Text(amountText)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            Image(systemName: symbol)
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                    Spacer(minLength: 0)
                 }
+                .contentShape(Rectangle())
             }
-            Spacer(minLength: 0)
+            .buttonStyle(.fhPressable)
+            .accessibilityLabel("\(name), \(amountText)")
+            .accessibilityHint("Öffnet die Bearbeitung")
         }
-        .contentShape(Rectangle())
         .padding(.vertical, 4)
     }
 }
@@ -452,33 +566,53 @@ private struct ListOpenRow: View {
 // MARK: - Gekaufte Zeile
 
 private struct ListBoughtRow: View {
-    var entry: ShoppingEntry
-    @Environment(\.modelContext) private var context
+    let name: String
+    let amountText: String
+    let onStockIn: () -> Void
+    let onDelete: () -> Void
+    let onEdit: () -> Void
+
+    init(
+        entry: ShoppingEntry,
+        onStockIn: @escaping () -> Void,
+        onDelete: @escaping () -> Void,
+        onEdit: @escaping () -> Void
+    ) {
+        name = entry.displayName
+        amountText = "\(FHAmount.string(entry.amount)) \(entry.unit)"
+        self.onStockIn = onStockIn
+        self.onDelete = onDelete
+        self.onEdit = onEdit
+    }
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 26))
-                .foregroundStyle(FH.accent)
+            Button(action: onEdit) {
+                HStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 26))
+                        .foregroundStyle(FH.accent)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.displayName)
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-                    .strikethrough()
-                    .lineLimit(2)
-                Text("\(FHAmount.string(entry.amount)) \(entry.unit)")
-                    .font(.subheadline)
-                    .foregroundStyle(.tertiary)
-            }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name)
+                            .font(.headline)
+                            .foregroundStyle(.secondary)
+                            .strikethrough()
+                            .lineLimit(2)
+                        Text(amountText)
+                            .font(.subheadline)
+                            .foregroundStyle(.tertiary)
+                    }
 
-            Spacer(minLength: 8)
-
-            Button {
-                withAnimation(FH.anim) {
-                    ListOps.stockIn(entry, context: context)
+                    Spacer(minLength: 8)
                 }
-            } label: {
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.fhPressable)
+            .accessibilityLabel("\(name), \(amountText), gekauft")
+            .accessibilityHint("Öffnet die Bearbeitung")
+
+            Button(action: onStockIn) {
                 Text("Ins Lager")
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 12)
@@ -487,19 +621,15 @@ private struct ListBoughtRow: View {
                     .foregroundStyle(FH.accent)
             }
             .buttonStyle(.fhPressable)
-            .accessibilityLabel("\(entry.displayName) ins Lager legen")
+            .accessibilityLabel("\(name) ins Lager legen")
 
-            Button {
-                withAnimation(FH.anim) {
-                    ListOps.remove(entry, context: context)
-                }
-            } label: {
+            Button(action: onDelete) {
                 Image(systemName: "xmark.circle.fill")
                     .font(.system(size: 22))
                     .foregroundStyle(.tertiary)
             }
             .buttonStyle(.fhPressable)
-            .accessibilityLabel("\(entry.displayName) löschen")
+            .accessibilityLabel("\(name) löschen")
         }
         .padding(.vertical, 4)
     }
@@ -507,34 +637,45 @@ private struct ListBoughtRow: View {
 
 // MARK: - Bearbeitungsblatt
 
+/// Menge/Einheit eines Listeneintrags ändern, ins Lager legen oder löschen.
+/// Startwerte werden im `init` kopiert; der `body` liest `entry` nie, denn
+/// „Ins Lager“/„Löschen“ entfernen das Objekt, während das Blatt noch ausblendet.
 private struct ListEntryEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
 
-    var entry: ShoppingEntry
+    let entry: ShoppingEntry
+    private let title: String
+    private let originalUnit: String
 
-    @State private var amount: Double = 1
-    @State private var unit: String = "Stück"
+    @State private var amount: Double
+    @State private var unit: String
+
+    init(entry: ShoppingEntry) {
+        self.entry = entry
+        let alive = entry.fhIsAlive
+        title = alive ? entry.displayName : ""
+        originalUnit = alive ? entry.unit : "Stück"
+        _amount = State(initialValue: alive ? entry.amount : 1)
+        _unit = State(initialValue: alive ? entry.unit : "Stück")
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Menge") {
                     AmountStepper(amount: $amount, unit: unit)
-                    Picker("Einheit", selection: $unit) {
-                        ForEach(UnitPresets.all, id: \.self) { Text($0).tag($0) }
-                    }
+                    UnitPicker(selection: $unit, keeping: originalUnit)
                 }
 
                 Section {
                     Button {
-                        entry.amount = amount
-                        entry.unit = unit
-                        context.fhSave()
+                        dismiss()
+                        guard entry.fhIsAlive else { return }
+                        applyChanges()
                         withAnimation(FH.anim) {
                             ListOps.stockIn(entry, context: context)
                         }
-                        dismiss()
                     } label: {
                         Label("Ins Lager legen", systemImage: "archivebox.fill")
                             .font(.headline)
@@ -544,30 +685,42 @@ private struct ListEntryEditSheet: View {
                     .listRowInsets(EdgeInsets())
 
                     Button("Löschen", role: .destructive) {
+                        dismiss()
+                        guard entry.fhIsAlive else { return }
                         withAnimation(FH.anim) {
                             ListOps.remove(entry, context: context)
                         }
-                        dismiss()
                     }
                     .frame(maxWidth: .infinity)
                 }
             }
-            .navigationTitle(entry.displayName)
+            .onChange(of: unit) { _, newUnit in
+                amount = AmountStepper.clamped(amount, unit: newUnit)
+            }
+            .navigationTitle(title)
             .fhTitleMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
+                    Button("Abbrechen") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") {
-                        entry.amount = amount
-                        entry.unit = unit
-                        context.fhSave()
                         dismiss()
+                        guard entry.fhIsAlive else { return }
+                        applyChanges()
+                        context.fhSave()
                     }
+                    .fontWeight(.semibold)
+                    .disabled(amount <= 0)
                 }
             }
-            .onAppear {
-                amount = entry.amount
-                unit = entry.unit
-            }
         }
+    }
+
+    /// Menge/Einheit übernehmen (ohne Save – der folgende Aufruf speichert).
+    private func applyChanges() {
+        guard amount > 0 else { return }
+        entry.amount = amount
+        entry.unit = unit
     }
 }

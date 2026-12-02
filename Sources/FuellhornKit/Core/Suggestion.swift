@@ -22,15 +22,25 @@ enum SuggestionKind: String, Hashable, Sendable {
 }
 
 struct Suggestion: Identifiable {
-    let id = UUID()
+    /// Stabile Identität: bleibt über Neuberechnungen gleich (kein Flackern/Zurückspringen
+    /// der Liste), solange Artikel, Art und ggf. Vorratseintrag dieselben sind.
+    struct ID: Hashable {
+        let item: PersistentIdentifier
+        let kind: SuggestionKind
+        let entry: PersistentIdentifier?
+    }
+
+    var id: ID { ID(item: item.persistentModelID, kind: kind, entry: entryID) }
     let item: Item
     let kind: SuggestionKind
-    /// Erklärender Text, z. B. "Ø alle 6 Tage gekauft, zuletzt vor 5 Tagen – Vorrat reicht ca. 1 Tag"
+    /// Erklärender Text, z. B. "etwa alle 6 Tage gekauft, zuletzt vor 5 Tagen – Vorrat reicht ca. 1 Tag"
     let detail: String
     /// 0...1, sortiert die Liste (1 = dringend)
     let urgency: Double
     let suggestedAmount: Double
     let suggestedUnit: String
+    /// Nur bei `.expiresSoon`: der Vorratseintrag, der abläuft (Teil der stabilen ID).
+    var entryID: PersistentIdentifier? = nil
 }
 
 /// Den Vertrag implementiert die Vorschlags-Engine.

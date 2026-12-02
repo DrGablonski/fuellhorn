@@ -3,11 +3,31 @@ import SwiftData
 
 /// Reine, gut testbare Helfer für die Intervall-Prognose.
 enum Prediction {
-    /// Median der Tages-Abstände zwischen Kauftagen (Mehrfachkäufe am selben Tag
-    /// zählen als ein Tag). nil, wenn weniger als 2 verschiedene Kauftage.
+    /// Fasst Käufe zu „Kauftagen“ zusammen: Käufe am selben Kalendertag werden
+    /// summiert, und ein Kauf am direkt folgenden Tag gehört zum selben Kauftag
+    /// (Nachkauf/Vergessenes – kein echter Rhythmus von 1 Tag). Ein Kauftag liegt
+    /// auf dem ersten Tag der Gruppe; Mengen <= 0 werden ignoriert. Aufsteigend sortiert.
+    /// Folge: Abstände zwischen Kauftagen sind immer >= 2 Tage.
+    static func buyDays(_ records: [(date: Date, amount: Double)]) -> [(date: Date, amount: Double)] {
+        let cal = Calendar.current
+        let perDay = Dictionary(grouping: records.filter { $0.amount > 0 }) { cal.startOfDay(for: $0.date) }
+        var result: [(date: Date, amount: Double)] = []
+        for day in perDay.keys.sorted() {
+            let amount = (perDay[day] ?? []).reduce(0.0) { $0 + $1.amount }
+            if let last = result.last, (cal.dateComponents([.day], from: last.date, to: day).day ?? 0) <= 1 {
+                result[result.count - 1] = (last.date, last.amount + amount)
+            } else {
+                result.append((day, amount))
+            }
+        }
+        return result
+    }
+
+    /// Median der Tages-Abstände zwischen Kauftagen (siehe `buyDays`). nil, wenn
+    /// weniger als 2 Kauftage. Das Ergebnis ist durch die Zusammenfassung >= 2 Tage.
     static func medianIntervalDays(between dates: [Date]) -> Double? {
         let cal = Calendar.current
-        let days = Set(dates.map { cal.startOfDay(for: $0) }).sorted()
+        let days = buyDays(dates.map { (date: $0, amount: 1.0) }).map(\.date)
         guard days.count >= 2 else { return nil }
         var intervals: [Double] = []
         for i in 1 ..< days.count {
@@ -21,11 +41,10 @@ enum Prediction {
         return (intervals[n / 2 - 1] + intervals[n / 2]) / 2
     }
 
-    /// Ø Menge pro Kauf aus den Kaufdaten (Mehrfachkäufe am Tag werden zusammengezählt).
+    /// Ø Menge pro Kauftag aus den Kaufdaten (Mehrfachkäufe am Tag werden zusammengezählt,
+    /// Mengen <= 0 ignoriert).
     static func averageAmountPerBuyDay(_ records: [(date: Date, amount: Double)]) -> Double? {
-        let cal = Calendar.current
-        let perDay = Dictionary(grouping: records) { cal.startOfDay(for: $0.date) }
-            .map { $0.value.reduce(0.0) { $0 + $1.amount } }
+        let perDay = buyDays(records).map(\.amount)
         guard !perDay.isEmpty else { return nil }
         return perDay.reduce(0, +) / Double(perDay.count)
     }
@@ -39,11 +58,70 @@ enum Prediction {
     }
 }
 
+/// Kaufmuster eines Artikels in genau EINER Einheit(-sgruppe): der des jüngsten Kaufs
+/// im Rückblickfenster. Gemeinsame Grundlage für Vorschläge und Statistik.
+struct PurchasePattern {
+    /// Vergleichsschlüssel der Einheit (siehe `UnitPresets.unitKey`).
+    let unitKey: String
+    /// Einheit des jüngsten Kaufs, wie der Nutzer sie eingegeben hat.
+    let displayUnit: String
+    /// Faktor Anzeigeeinheit → Basiseinheit (kg: 1000).
+    let factor: Double
+    /// Anzahl gültiger Käufe (Menge > 0) im Fenster in dieser Einheitsgruppe.
+    let recordCount: Int
+    /// Anzahl Kauftage (zusammengefasst, siehe `Prediction.buyDays`).
+    let buyDayCount: Int
+    let lastBuy: Date
+    /// Median-Intervall in Tagen, nil bei < 2 Kauftagen.
+    let intervalDays: Double?
+    /// Ø Menge pro Kauftag in Basiseinheit.
+    let averagePerBuyDay: Double
+
+    /// Ø Menge pro Kauftag in der Anzeigeeinheit.
+    var averagePerBuyDayDisplay: Double { averagePerBuyDay / factor }
+
+    static func make(
+        from purchases: [PurchaseRecord],
+        now: Date = .now,
+        lookback: TimeInterval = DefaultSuggestionEngine.purchaseLookback
+    ) -> PurchasePattern? {
+        let recent = purchases.filter { $0.amount > 0 && now.timeIntervalSince($0.date) < lookback }
+        guard let latest = recent.max(by: { $0.date < $1.date }) else { return nil }
+        let key = UnitPresets.unitKey(latest.unit)
+        let same = recent.filter { UnitPresets.unitKey($0.unit) == key }
+        let samples = same.map {
+            (date: $0.date, amount: UnitPresets.normalized(amount: $0.amount, unit: $0.unit).amount)
+        }
+        return PurchasePattern(
+            unitKey: key,
+            displayUnit: latest.unit.trimmingCharacters(in: .whitespacesAndNewlines),
+            factor: UnitPresets.baseFactor(of: latest.unit),
+            recordCount: same.count,
+            buyDayCount: Prediction.buyDays(samples).count,
+            lastBuy: latest.date,
+            intervalDays: Prediction.medianIntervalDays(between: same.map(\.date)),
+            averagePerBuyDay: Prediction.averageAmountPerBuyDay(samples) ?? 0
+        )
+    }
+}
+
 /// Vorschlags-Engine: erkennt knapp werdende Artikel, ablaufende Ware und
 /// vergessene Grundnahrungsmittel anhand von Kaufhistorie + Vorrat.
 /// Liest nur – verändert nie etwas am Datenspeicher.
 struct DefaultSuggestionEngine: SuggestionProviding {
-    init() {}
+    /// Zonen, die der Nutzer eingeblendet hat. Vorrat in ausgeblendeten Zonen wird
+    /// ignoriert, Artikel mit ausgeblendeter Standardzone nicht vorgeschlagen.
+    let visibleZones: Set<Zone>
+
+    init(visibleZones: Set<Zone> = Set(Zone.allCases)) {
+        self.visibleZones = visibleZones
+    }
+
+    /// Mindestanzahl Kauftage (= 2 Intervalle), bevor „Wird knapp“ greift.
+    static let minBuyDaysForPrediction = 3
+    /// Leerer Vorrat, aber letzter Kauf länger als das N-fache Intervall her:
+    /// Artikel wird offenbar nicht mehr regelmäßig gekauft → nicht mehr vorschlagen.
+    static let staleIntervalFactor = 3.0
 
     /// Rückblickfenster für die Kaufhistorie (~8 Monate): Ältere Käufe verwässern
     /// gelernte Verbrauchsmuster (Saisonalität, Umzüge, alte Gewohnheiten).
@@ -109,13 +187,16 @@ struct DefaultSuggestionEngine: SuggestionProviding {
             // Stummgeschaltete und Artikel, die schon auf der Liste stehen (offen oder gekauft), nie vorschlagen.
             if item.isMuted || onList.contains(id) { continue }
 
-            let stock = stockByItem[id] ?? []
-            let buys = purchasesByItem[id] ?? []
-            let recentBuys = buys.filter { now.timeIntervalSince($0.date) < Self.purchaseLookback }
+            // Nur Vorrat, der wirklich da ist (Menge > 0) und in einer sichtbaren Zone liegt.
+            let stock = (stockByItem[id] ?? []).filter { $0.amount > 0 && visibleZones.contains($0.zone) }
+            let validBuys = (purchasesByItem[id] ?? []).filter { $0.amount > 0 }
+            let zoneVisible = visibleZones.contains(item.preferredZone)
 
             addExpirySuggestion(for: item, stock: stock, add: add, now: now)
-            addRunningOutSuggestions(for: item, buys: recentBuys, stock: stock, add: add, now: now)
-            addStapleSuggestion(for: item, stock: stock, hasPurchases: !buys.isEmpty, add: add, now: now)
+            if zoneVisible {
+                addRunningOutSuggestions(for: item, buys: validBuys, stock: stock, add: add, now: now)
+                addStapleSuggestion(for: item, stock: stock, hasPurchases: !validBuys.isEmpty, add: add, now: now)
+            }
         }
 
         return bestPerItem.values
@@ -157,7 +238,8 @@ struct DefaultSuggestionEngine: SuggestionProviding {
             detail: FHDate.bestBeforeString(entry.bestBefore, from: now) ?? "Bald abgelaufen",
             urgency: urgency,
             suggestedAmount: max(1, entry.amount),
-            suggestedUnit: entry.unit
+            suggestedUnit: entry.unit,
+            entryID: entry.persistentModelID
         ))
     }
 
@@ -170,56 +252,64 @@ struct DefaultSuggestionEngine: SuggestionProviding {
         add: (Suggestion) -> Void,
         now: Date
     ) {
-        let groupsByUnit = Dictionary(grouping: buys, by: { $0.unit })
-        let stockByUnit = Dictionary(grouping: stock, by: { $0.unit })
-            .mapValues { entries in entries.reduce(0.0) { $0 + $1.amount } }
+        // Nur die Einheit(-sgruppe) des jüngsten Kaufs im Rückblickfenster auswerten.
+        guard let pattern = PurchasePattern.make(from: buys, now: now) else { return }
+        // Mindestens 3 Kauftage (= 2 Intervalle), sonst ist die Prognose Zufall.
+        guard pattern.buyDayCount >= Self.minBuyDaysForPrediction,
+              let interval = pattern.intervalDays, interval > 0,
+              pattern.averagePerBuyDay > 0 else { return }
 
-        for (unit, records) in groupsByUnit {
-            guard records.count >= 2 else { continue }
-            guard let interval = Prediction.medianIntervalDays(between: records.map(\.date)), interval > 0 else { continue }
-            let avgPerBuy = Prediction.averageAmountPerBuyDay(records.map { ($0.date, $0.amount) }) ?? 0
-            guard avgPerBuy > 0 else { continue }
-
-            let stockForUnit = stockByUnit[unit] ?? 0
-            let projected = Prediction.projectedDaysLeft(
-                stock: stockForUnit,
-                averageAmountPerBuy: avgPerBuy,
-                intervalDays: interval
-            )
-
-            // Alarm-Schwelle: spätestens die Hälfte des Lernintervalls, aber nie länger als 5 Tage.
-            let threshold = Self.runningOutAlertThreshold(interval: interval)
-            let daysLeft: Double
-            if stockForUnit <= 0 {
-                daysLeft = 0
+        // Vorrat in vergleichbarer Einheit aufsummieren; Vorrat in anderer Einheit
+        // (z. B. „Stück“ statt „kg“) lässt sich nicht verrechnen.
+        var stockSame = 0.0
+        var hasIncomparableStock = false
+        for entry in stock {
+            if UnitPresets.unitKey(entry.unit) == pattern.unitKey {
+                stockSame += UnitPresets.normalized(amount: entry.amount, unit: entry.unit).amount
             } else {
-                guard let p = projected else { continue }
-                daysLeft = p
-                guard daysLeft <= threshold else { continue }
+                hasIncomparableStock = true
             }
-
-            let lastBuy = records.map(\.date).max()
-            let since = FHDate.sinceString(lastBuy, from: now) ?? "vor langer Zeit"
-            let detail: String
-            let urgency: Double
-            if daysLeft <= 0 {
-                detail = "Ø alle \(Self.roundDays(interval)) Tage gekauft, zuletzt \(since) – nichts mehr im Haus"
-                urgency = Urgency.emptyWithHistory
-            } else {
-                let wholeDays = max(1, Int(daysLeft.rounded()))
-                let dayWord = wholeDays == 1 ? "Tag" : "Tagen"
-                detail = "Ø alle \(Self.roundDays(interval)) Tage gekauft, zuletzt \(since) – Vorrat reicht ca. \(wholeDays) \(dayWord)"
-                urgency = min(Urgency.dynamicCeiling, max(Urgency.dynamicFloor, 1.0 - daysLeft / threshold))
-            }
-            add(Suggestion(
-                item: item,
-                kind: .runningOut,
-                detail: detail,
-                urgency: urgency,
-                suggestedAmount: max(1, (avgPerBuy).rounded(.up)),
-                suggestedUnit: unit
-            ))
         }
+
+        let threshold = Self.runningOutAlertThreshold(interval: interval)
+        let lastBuyDays = max(0, FHDate.daysUntil(now, from: pattern.lastBuy))
+        let daysLeft: Double
+        if stockSame <= 0 {
+            // Etwas im Haus, nur in anderer Einheit: nicht als „leer“ werten.
+            if hasIncomparableStock { return }
+            // Seit mehr als 3 Intervallen nichts mehr gekauft: Gewohnheit offenbar vorbei.
+            if Double(lastBuyDays) > Self.staleIntervalFactor * interval { return }
+            daysLeft = 0
+        } else {
+            guard let p = Prediction.projectedDaysLeft(
+                stock: stockSame,
+                averageAmountPerBuy: pattern.averagePerBuyDay,
+                intervalDays: interval
+            ) else { return }
+            daysLeft = p
+            guard daysLeft <= threshold else { return }
+        }
+
+        let since = FHDate.sinceString(pattern.lastBuy, from: now) ?? "vor langer Zeit"
+        let detail: String
+        let urgency: Double
+        if daysLeft <= 0 {
+            detail = "etwa alle \(Self.roundDays(interval)) Tage gekauft, zuletzt \(since) – nichts mehr im Haus"
+            urgency = Urgency.emptyWithHistory
+        } else {
+            let wholeDays = max(1, Int(daysLeft.rounded()))
+            let dayWord = wholeDays == 1 ? "Tag" : "Tagen"
+            detail = "etwa alle \(Self.roundDays(interval)) Tage gekauft, zuletzt \(since) – Vorrat reicht ca. \(wholeDays) \(dayWord)"
+            urgency = min(Urgency.dynamicCeiling, max(Urgency.dynamicFloor, 1.0 - daysLeft / threshold))
+        }
+        add(Suggestion(
+            item: item,
+            kind: .runningOut,
+            detail: detail,
+            urgency: urgency,
+            suggestedAmount: max(1, pattern.averagePerBuyDayDisplay.rounded(.up)),
+            suggestedUnit: pattern.displayUnit.isEmpty ? item.defaultUnit : pattern.displayUnit
+        ))
     }
 
     // MARK: - Art 3: Grundnahrungsmittel nicht mehr im Haus

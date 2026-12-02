@@ -52,7 +52,7 @@ struct SettingsView: View {
             Button("Alle Daten löschen", role: .destructive) { deleteEverything() }
             Button("Abbrechen", role: .cancel) {}
         } message: {
-            Text("Der Artikel-Katalog kommt beim nächsten Start zurück.")
+            Text("Vorrat, Einkaufsliste, Kaufhistorie und eigene Artikel werden gelöscht. Der Artikel-Katalog wird auf den Grundstand zurückgesetzt und alle Lagerorte werden wieder eingeblendet.")
         }
         .alert(
             "Das hat nicht geklappt",
@@ -70,9 +70,14 @@ struct SettingsView: View {
             try context.save()
         } catch {
             fhStoreLog.error("Alle Daten löschen fehlgeschlagen: \(error, privacy: .public)")
+            context.rollback()
             showDeleteError = true
             return
         }
+        // Katalog sofort wiederherstellen (nicht erst beim nächsten Start) und Zonen zurücksetzen.
+        SeedData.seedIfNeeded(context: context)
+        Catalog.repairSymbols(context: context)
+        ZoneManager.shared.reset()
         onboarded = false
     }
 }

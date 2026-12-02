@@ -2,6 +2,8 @@
 
 Analyse der gesammelten UI-Regeln eines Freundes im Abgleich mit dem aktuellen
 Stand der App (Stand: November 2026, SwiftUI + SwiftData, iOS 17+, 100 % lokal).
+Die unter „Maßnahmenplan“ empfohlenen Punkte aus P1/P2 sind inzwischen
+weitgehend umgesetzt – die Status unten spiegeln den aktuellen Code wider.
 
 **Kontext, der die Bewertung prägt:** Füllhorn ist eine kleine, rein lokale
 iOS-App ohne Netzwerkzugriffe, mit einer älteren Zielgruppe („müttertauglich“,
@@ -27,14 +29,14 @@ Legende: ✅ schon gut · 🔧 übernehmen (fehlt oder lückenhaft) · ➖ teilw
 | Prinzip | Status | Befund in Füllhorn |
 |---|---|---|
 | **Tesler's Law** (Komplexität verschieben, nicht entfernen) | ✅ | Vorbildlich umgesetzt: Die Vorschlags-Engine rechnet Kaufmuster und MHD-Risiken ab, der Nutzer tippt nur noch `+` ([SuggestionEngine.swift](../Sources/FuellhornKit/Logic/SuggestionEngine.swift)). Genau so meint Tesler das. |
-| **Goal-Gradient-Effekt** (Progress zeigt Wirkung) | 🔧 | Ansätze da („Noch X Artikel / X gekauft“ in [ShoppingListView.swift:137](../Sources/FuellhornKit/Features/ShoppingList/ShoppingListView.swift)), aber kein sichtbarer Fortschritt. Eine dünne `ProgressView` (gekauft/gesamt) über der Liste wäre ein echter Gewinn – abhaken motiviert sonst nur einzeln. |
-| **Postel's Law** (Eingaben großzügig annehmen) | ✅ | Bereits umgesetzt: Autocomplete, `findOrCreateItem` legt Unbekanntes einfach an, Trim + Groß-/Kleinlosigkeit ([Store.swift](../Sources/FuellhornKit/Core/Store.swift)), `FHAmount` zeigt „1/2“ statt „0,5“. Optionaler Feinschliff: Umlaute/ß normalisieren (sow → „Sö“ trifft heute nicht). |
-| **Parkinson's Law** (Aufgaben fühlen sich schnell an) | ✅ | Ist ohnehin Baukasten-Philosophie: Schnelleingabe oben auf der Liste, FAB überall, 1-Tipp-Verbrauch. Nichts zu tun. |
+| **Goal-Gradient-Effekt** (Progress zeigt Wirkung) | ✅ | Umgesetzt: dünne `ProgressView` (gekauft/gesamt) über der Liste in [ShoppingListView.swift](../Sources/FuellhornKit/Features/ShoppingList/ShoppingListView.swift) – die Liste wird sichtbar kleiner. |
+| **Postel's Law** (Eingaben großzügig annehmen) | ✅ | Bereits umgesetzt: Autocomplete, `findOrCreateItem` legt Unbekanntes einfach an, Trim + Groß-/Kleinlosigkeit ([Store.swift](../Sources/FuellhornKit/Core/Store.swift)), `FHAmount` zeigt deutsche Zahlen mit maximal zwei Nachkommastellen („0,5“ statt „0,50“). Optionaler Feinschliff: Umlaute/ß normalisieren (sow → „Sö“ trifft heute nicht). |
+| **Parkinson's Law** (Aufgaben fühlen sich schnell an) | ✅ | Ist ohnehin Baukasten-Philosophie: Schnelleingabe fest am unteren Listenrand (ein Feld, Fokus bleibt nach dem Hinzufügen erhalten), FAB überall, 1-Tipp-Verbrauch. Nichts zu tun. |
 | **Hick's Law** (kurze Menüs) | ✅ | 4 Tabs, Kurzblätter mit 2–3 Sektionen, Filterleiste mit 5 Chips. Unaufgebläht. |
-| **Fitts's Law** (groß + nah = gut) | ✅ / 🔧 | Grundsätzlich stark (56-pt-FAB, 30-pt-Stepper, 30-pt-Abhak-Kreis – passend zur Zielgruppe). **Aber:** Die +/−-Knöpfe in den Vorrat-Zeilen sind 26 pt mit nur 2 pt Abstand ([InventoryView.swift:244](../Sources/FuellhornKit/Features/Inventory/InventoryView.swift)) – als Zielfläche zu klein und zu eng beieinander. Größer machen oder Abstand vergrößern. |
+| **Fitts's Law** (groß + nah = gut) | ✅ | Grundsätzlich stark (56-pt-FAB, 30-pt-Stepper, 30-pt-Abhak-Kreis – passend zur Zielgruppe). Die +/-Knöpfe in den Vorrat-Zeilen sind jetzt 34-pt-Trefferflächen mit einheitgerechten Schritten (1 Stück, 50 g, ½ kg) und grauen an der Grenze deaktivierten Zuständen ([InventoryView.swift](../Sources/FuellhornKit/Features/Inventory/InventoryView.swift)). |
 | **Jakob's Law** (vertraute Patterns) | ✅ | Durchgängig: Standard-TabView, insetGrouped-Listen, searchable, Swipe-Actions, Blätter mit Abbrechen/Speichern. Genau richtig für eine nicht-technische Zielgruppe – hier bitte nichts „Kluges“ erfinden. |
 | **Miller's Law** (Gruppen ≤ 7) | ✅ | Listen nach Zonen gruppiert, Vorschläge in 3 Gruppen, Header-Zahlen als Chunk-Hilfe. |
-| **Aesthetic-Usability-Effekt** (Polster wirkt bedienbar) | 🔧 | Solide, aber drei echte Makel: (1) Icons fehlen bei manchen Artikeln (leere Kreise für Butter/Eier/Käse auf dem Vorrat-Screenshot, Joghurt zeigt eine Tasse) → `systemSymbol`-Zuordnung im Katalog prüfen; (2) FAB liegt unten rechts **hinter der schwebenden Tab-Leiste** (Screenshot Vorrat) → Bodenabstand erhöhen; (3) harte Hex-Farben sind nicht Dark-Mode-adaptiv (unten Details). |
+| **Aesthetic-Usability-Effekt** (Polster wirkt bedienbar) | 🔧 | Die drei Makel sind behoben: (1) leere/falsche Icons (leere Kreise, Tassen-Joghurt) repariert `Catalog.repairSymbols` ([SymbolRepair.swift](../Sources/FuellhornKit/Core/SymbolRepair.swift)) idempotent beim Start; (2) der FAB liegt nicht mehr hinter der Tab-Leiste – `safeAreaInset`-Eingabezeile plus `FH.fabScrollClearance` halten die letzte Zeile frei; (3) harte Hex-Farben sind jetzt hell/dunkel-adaptert (s. o.). |
 
 ### Konkrete Gestaltungsregeln
 
@@ -43,22 +45,22 @@ Legende: ✅ schon gut · 🔧 übernehmen (fehlt oder lückenhaft) · ➖ teilw
 | **One design system** | ✅ | `FH`-Tokens + gemeinsame Komponenten existieren und werden überall genutzt. Nicht neu erfinden – nur ergänzen (s. u.). |
 | **Max. zwei Fonts / Mono nur für Code / keine zufälligen Kursivsetzungen** | ✅ | Nur Systemschrift, `monospacedDigit()` nur für Zahlen, null Italic. Trivial erfüllt. |
 | **One icon style** | ✅ | Alles SF Symbols. |
-| **One accent color** | ➖ | `FH.accent` (Grün) ist primär, aber 4 gesättigte Zonenfarben + Orange für „weniger“ konkurrieren mit. Zonenfarben sind funktional (Informationsträger) – ok. Empfehlung: Orange am −-Knopf entfernen (Konsum ist kein Warnzustand), Grün auf echte Primäraktionen beschränken. |
+| **One accent color** | ✅ | `FH.accent` (Grün) ist primär; die vier gesättigten Zonenfarben sind funktional (Informationsträger) – ok. Das Orange am Verbrauchs-Knopf ist weg: der −-Knopf in den Vorrat-Zeilen ist bewusst grau ([InventoryView.swift](../Sources/FuellhornKit/Features/Inventory/InventoryView.swift)). |
 | **60-30-10-Regel** | ➖ | Web-Layout-Daumeregel. In einer nativen iOS-App stellt das System-Background die 60 % automatisch; der Akzent ist bereits dezent. Als Zahl überflüssig, als Stimmung erfüllt. |
 | **No pure black or white** | ➖ | Flächen nutzen Systemfarben (off-white/dunkel, adaptiv) ✅. Einzig `.white` als Textfarbe auf ausgewählten Chips/FAB – kosmetisches Detail, Kontrast ist dort aber gewollt. |
-| **Native Design-Branding** | 🔧 | Grund: alle `Color(hex:)`-Toks sind **statische Hex-Werte** – im Dark Mode wird z. B. `0x2E7D32` auf dunklem Grund zu dunkel, `0x06B6D4` zu grell. Empfehlung: Asset-Katalog-Farben (Any/Eight Appearance) oder dynamische `Color(light:dark:)`-Helfer. Das ist die sinnvollste einzelne Idee der Liste für uns. |
+| **Native Design-Branding** | ✅ | Umgesetzt: alle `FH`-Toks (Akzent, Zonen, Danger, Warning) laufen über `Color.fhDynamic(light:dark:)` ([DesignTokens.swift](../Sources/FuellhornKit/Core/DesignTokens.swift)) und sind damit Dark-Mode-adaptiv. |
 | **Space, not boxes** | ➖❌ | Für diese App falsch: insetGrouped-Karten sind *die* iOS-Konvention (Jakob's Law). Die „Boxen weglassen“-Regel kommt vom Web. Boxen behalten, lieber Innenabstände und Luft vergrößern. |
 | **Kill the decorations / cut labels no one reads / no fake badges** | ➖ | Fast alles echt (Tab-Badge = echte offene Anzahl ✅). Streichen-Kandidaten: der graue Stern für Grundnahrungsmittel im QuickAdd ([QuickAddItemSheet.swift:69](../Sources/FuellhornKit/Core/QuickAddItemSheet.swift)) – erklärt sich ohne Label nicht; Sektionskopf „Was?“ sagt nichts. |
 | **Headlines that say something / awkward breaks** | ✅➖ | Titel sind aussagekräftig („Nichts vergessen!“ „Wird knapp“ ✅). Auf dem Screenshot brechen „läuft übermorgen ab“ und „noch 12 Tage haltbar“ hässlich um – Zeilenumbruch der Zweitzeile prüfen (`lineLimit(1)` + kürzere Formulierungen oder Mindestbreite). |
 | **Make the main feature bigger** | ➖ | Tageskern ist vermutlich die **Einkaufsliste** (Schnelleingabe), sie liegt aber auf Tab 2 hinter „Vorrat“. Kurze Grundsatzfrage an uns: Was istFeature Nr. 1? Ggf. Tabs tauschen. |
 | **Make buttons obvious** | ✅ | Klare Primary-Buttons (`.borderedProminent`), FAB eindeutig. |
 | **Smaller inner corners** | ➖ | Relevant für verschachtelte Kacheln im Web; hier `.continuous` bereits korrekt, keine Nestung. Nichts zu tun. |
-| **Button 97 % beim Drücken** | 🔧 | **Fehlt komplett.** Fast alle Knöpfe sind `.plain` (FAB, Chips, Zeilenknöpfe) und haben damit keinerlei Druckrückmeldung. Einmal ein `FHPressableStyle` (scaleEffect 0.97, kurze Spring) in DesignTokens + global einsetzen – 20 Zeilen Code, sofort spürbar. |
-| **Nichts soll einfach so erscheinen / Animations schnell startend, auslaufend** | 🔧 | Bisher nur `.animation(.default)` an zwei Stellen; Vorschlags-Dropdown, Zeilen-Einfüge/-Löschungen und Empty States springen hart. Empfehlung: ein Token `FH.anim = .easeOut(duration: 0.25)` (ggf. `.snappy`) und überall dieselbe Transition – wirkt sofort „durchdacht“. |
+| **Button 97 % beim Drücken** | ✅ | Umgesetzt: `FHPressableStyle` in [DesignTokens.swift](../Sources/FuellhornKit/Core/DesignTokens.swift) (`scaleEffect` 0.97 + leichter Transparenz-Rückgang); als `.buttonStyle(.fhPressable)` überall im Einsatz (FAB, Chips, Zeilen- und Blattknöpfe). |
+| **Nichts soll einfach so erscheinen / Animations schnell startend, auslaufend** | ✅ | Umgesetzt: Tokens `FH.anim` (ease-out 0,25 s), `FH.animMicro` (0,15 s) und `FH.animSpring` (Celebration) in [DesignTokens.swift](../Sources/FuellhornKit/Core/DesignTokens.swift); Vorschlagskarte, Zeilen-Einfüge/-Löschungen, leere Zustände und FAB laufen damit weich ein und aus. |
 | **Skeleton Loader / Spinner (2–3 s)** | ❌ | Die App hat **keine** Ladezustände: kein Netzwerk, SwiftData lokal, Engine-Lauf im Millisekundenbereich. Skeleton/Spinner einzubauen wäre Theater. Einzige Ausnahme: Falls die Vorschlags-Engine bei großen Beständen mal spürbar rechnet, reicht ein kleiner Fortschritt – messen statt mutmaßen. Tesler lässt grüßen: keine Komplexität vortäuschen, die es nicht gibt. |
-| **Loading/Success/Error/Empty States** | ➖ | Empty ✅ (4x `EmptyStateView`), Loading ❌ s. o., Success ➖ (Liste aktualisiert sich; zum Feiern fehlt alles – s. u.), **Error 🔧**: `fhSave()`-Fehler und „Alle Daten löschen“-Fehler landen nur im Log ([SettingsView.swift:63](../Sources/FuellhornKit/Features/Settings/SettingsView.swift)), der Nutzer sieht nichts. Minimal nachrüsten (Alert oder Banner). |
-| **Actions in Empty States** | 🔧 | `EmptyStateView` zeigt nur einen passiven Hinweis („Tippe unten auf +“). Für die Zielgruppe zu indirekt: direkter Button im Empty State („Etwas einräumen“ / „Artikel hinzufügen“) – der Weg zum Ziel ist dann der leere Zustand selbst. Zusätzlicher Bonus: gelungener Erstadd kann wie eine kleine Erfolgsanimation wirken. |
-| **Eine große celebration für den größten Moment** | 🔧 | Der größte Moment ist klar: **Liste komplett abgehakt / leer.** Bisher passiert nichts außer Wechsel auf Empty State. Empfehlung: SF-Symbol-Animation (z. B. `checkmark.circle` mit iOS-17-`symbolEffect` / `contentTransition`) + optional `sensoryFeedback(.success)`. Kein Drittanbieter-Confetti (würde die Abhängigkeitsregel brechen und ist für die Zielgruppe zu zirkusreif). Nur *ein* solcher Moment – genau wie die Regel sagt. |
+| **Loading/Success/Error/Empty States** | ✅ | Empty ✅ (4x `EmptyStateView` mit Action-Knopf), Success ✅ (Celebration beim letzten Abhaken), Loading ❌ bewusst (s. o.), **Error ✅**: `fhSave()` verwirft fehlgeschlagene Änderungen per `rollback()` und meldet sie über `FHErrorCenter` als Alert in `RootView` ([Store.swift](../Sources/FuellhornKit/Core/Store.swift), [Shell.swift](../Sources/FuellhornKit/Shell/Shell.swift)); „Alle Daten löschen“ und „Demodaten laden“ haben eigene Alerts. |
+| **Actions in Empty States** | ✅ | Umgesetzt: `EmptyStateView` hat einen echten Action-Knopf (`actionTitle` + `action`, z. B. „Jetzt eintippen“ auf leeren Listen). |
+| **Eine große celebration für den größten Moment** | ✅ | Umgesetzt: exakt *ein* Moment – erst wenn der letzte offene Eintrag abgehakt ist, erscheint die Erfolgs-Animation (`FH.animSpring`, kein Drittanbieter-Confetti) plus `sensoryFeedback(.success)` ([ShoppingListView.swift](../Sources/FuellhornKit/Features/ShoppingList/ShoppingListView.swift)). Löschen oder „Ins Lager“ löst sie bewusst nicht aus. |
 | **Show before explaining** | ➖ | 3-Seiten-Onboarding erklärt vorab. Vertretbar, weil Seite 3 nie Daten verlangt und „Erst mit Beispieldaten ansehen“ existiert. Größerer Umbau (erst starten, später erklären) ist möglich, aber kein Selbstläufer – niedrige Priorität. |
 | **Restorff-Effekt (Inselsein durch Kontrast)** | ➖ | Prinzip wirkt bereits: das Grün ist das Auffälligste. Sauberer wird es, wenn pro Bildschirm genau **ein** Akzentelement prominent ist und das Orange am −-Knopf verschwindet (heute wirkt „Verbrauch“ wie ein Warnzustand). |
 | **Zeigarnik-Effekt (Offenes zieht)** | ✅ | Tab-Badge mit echter Zahl, „Noch 1 Artikel“, Gekauft-Reste als eigene Sektion – offene Aufgaben ziehen sichtbar. Weiter so. |
@@ -66,6 +68,13 @@ Legende: ✅ schon gut · 🔧 übernehmen (fehlt oder lückenhaft) · ➖ teilw
 ---
 
 ## Was wir davon brauchen – Maßnahmenplan
+
+> **Umsetzungsstand:** Die Punkte 1–4 und 6–8 sind im Code umgesetzt
+> (`FHPressableStyle`, Animations-Tokens, Empty-State-Buttons,
+> FAB-Freiraum via `safeAreaInset`/`FH.fabScrollClearance`, dynamische
+> Farben, Fortschrittsbalken + Celebration, Error-Alerts); Punkt 5
+> (Icon-Makel) repariert `Catalog.repairSymbols` beim Start. Die P3-Punkte
+> sind weiterhin offen.
 
 ### P1 – kleiner Aufwand, große Wirkung (alle im bestehenden Designsystem)
 

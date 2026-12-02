@@ -20,8 +20,10 @@ jobs:
 
       - name: Xcode-Projekt erzeugen
         run: |
-          brew install xcodegen
-          xcodegen generate
+          curl -fsSL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip
+          unzip -q xcodegen.zip
+          chmod +x xcodegen/bin/xcodegen
+          xcodegen/bin/xcodegen generate
 
       - name: Version bestimmen
         id: version
@@ -29,6 +31,11 @@ jobs:
           version=$(sed -n 's/^ *MARKETING_VERSION: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' project.yml | head -1)
           echo "marketing=${version:-1.0}" >> "$GITHUB_OUTPUT"
           echo "build=$(( ${{ github.run_number }} + 100 ))" >> "$GITHUB_OUTPUT"
+
+      - name: Tests
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee swift-test.log
 
       - name: Bauen (unsigniert)
         run: |

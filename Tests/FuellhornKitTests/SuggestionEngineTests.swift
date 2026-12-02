@@ -108,8 +108,11 @@ final class SuggestionEngineTests: XCTestCase {
 
         // 3 Kauftage im Abstand von 4 und 6 Tagen → Median 5.
         XCTAssertEqual(Prediction.medianIntervalDays(between: [day(0), day(4), day(10)]) ?? 0, 5, accuracy: 0.001)
-        // Mehrfachkäufe am selben Tag zählen nur einmal.
-        XCTAssertEqual(Prediction.medianIntervalDays(between: [day(0), day(1), day(1)]) ?? 0, 1, accuracy: 0.001)
+        // Mehrfachkäufe am selben Tag und Käufe an direkt aufeinanderfolgenden Tagen
+        // zählen als EIN Kauftag → nur ein Kauftag, kein Intervall.
+        XCTAssertNil(Prediction.medianIntervalDays(between: [day(0), day(1), day(1)]))
+        // Kauftage 0 und 1 verschmelzen; Abstand zum nächsten Kauftag (Tag 6) = 5.
+        XCTAssertEqual(Prediction.medianIntervalDays(between: [day(0), day(1), day(6)]) ?? 0, 5, accuracy: 0.001)
         // Zu wenig Daten → nil.
         XCTAssertNil(Prediction.medianIntervalDays(between: [day(0)]))
         XCTAssertNil(Prediction.medianIntervalDays(between: []))
@@ -170,12 +173,14 @@ final class SuggestionEngineTests: XCTestCase {
     func testRunningOutFiresWhenStockBelowThreshold() {
         let context = makeContext()
         let item = makeItem(context, name: "Milch", unit: "Flasche")
-        // Alle 5 Tage 2 Flaschen gekauft, zuletzt vorgestern → Ø 0,4/d.
+        // Alle 5 Tage 2 Flaschen gekauft (4 Kauftage), zuletzt vorgestern → Ø 0,4/d.
         buy(context, item, amount: 2, daysAgo: 15)
         buy(context, item, amount: 2, daysAgo: 10)
         buy(context, item, amount: 2, daysAgo: 5)
         buy(context, item, amount: 2, daysAgo: 2)
-        stock(context, item, amount: 1)   // reicht ~2,5 Tage → unter Schwelle 2,5
+        // Reicht 0,9 / 0,4 = 2,25 Tage → klar unter der Schwelle 2,5 (kein Gleichstand
+        // auf der Fließkomma-Grenze).
+        stock(context, item, amount: 0.9)
 
         let suggestion = suggest(context).first { $0.item === item }
         XCTAssertEqual(suggestion?.kind, .runningOut)
@@ -202,9 +207,181 @@ final class SuggestionEngineTests: XCTestCase {
         XCTAssertTrue(suggest(context).isEmpty)
     }
 
+    func testTwoPurchasesAreNotEnough() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Tee")
+        buy(context, item, daysAgo: 12)
+        buy(context, item, daysAgo: 6)
+        // Zwei Kauftage = nur ein Intervall → keine Prognose, auch bei leerem Vorrat.
+        XCTAssertTrue(suggest(context).isEmpty)
+    }
+
+    func testConsecutiveDayPurchasesCountAsOneBuyDay() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Hefe")
+        buy(context, item, daysAgo: 12)
+        buy(context, item, daysAgo: 6)
+        buy(context, item, daysAgo: 5)   // Folgetag → gleicher Kauftag wie der vorige
+        // Effektiv nur 2 Kauftage → keine Prognose.
+        XCTAssertTrue(suggest(context).isEmpty)
+    }
+
+    func testPurchasesOlderThanLookbackAreIgnored() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Hafermilch")
+        // Drei Käufe, aber alle außerhalb des 240-Tage-Fensters.
+        buy(context, item, daysAgo: 300)
+        buy(context, item, daysAgo: 290)
+        buy(context, item, daysAgo: 280)
+        XCTAssertTrue(suggest(context).isEmpty)
+
+        // Dieselbe Historie innerhalb des Fensters → Vorschlag (Vorrat leer, Kauf nicht zu alt).
+        let other = makeItem(context, name: "Sojamilch")
+        buy(context, other, daysAgo: 30)
+        buy(context, other, daysAgo: 20)
+        buy(context, other, daysAgo: 10)
+        XCTAssertEqual(suggest(context).first { $0.item === other }?.kind, .runningOut)
+    }
+
+    func testEmptyStockButLastPurchaseTooOldNotSuggested() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Ingwer")
+        // Alle 5 Tage, aber zuletzt vor 20 Tagen (> 3 × 5) → nicht mehr regelmäßig gekauft.
+        buy(context, item, daysAgo: 30)
+        buy(context, item, daysAgo: 25)
+        buy(context, item, daysAgo: 20)
+        XCTAssertTrue(suggest(context).isEmpty)
+    }
+
+    func testEmptyStockWithinThreeIntervalsStillSuggested() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Ingwer")
+        // Zuletzt vor 14 Tagen bei Intervall 5 (<= 15) → noch aktuell.
+        buy(context, item, daysAgo: 24)
+        buy(context, item, daysAgo: 19)
+        buy(context, item, daysAgo: 14)
+        XCTAssertEqual(suggest(context).first?.kind, .runningOut)
+    }
+
+    func testZeroAmountPurchasesIgnored() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Salz")
+        buy(context, item, amount: 0, daysAgo: 20)
+        buy(context, item, amount: 0, daysAgo: 10)
+        buy(context, item, amount: 0, daysAgo: 4)
+        XCTAssertTrue(suggest(context).isEmpty)
+    }
+
+    func testZeroAmountStockCountsAsEmptyForStaple() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Zucker", staple: true)
+        buy(context, item, daysAgo: 40)
+        stock(context, item, amount: 0)
+        XCTAssertEqual(suggest(context).first { $0.item === item }?.kind, .outOfStockStaple)
+    }
+
+    // MARK: - Einheiten
+
+    func testUnitNormalization() {
+        XCTAssertEqual(UnitPresets.normalized(amount: 1.5, unit: "kg").amount, 1500, accuracy: 0.001)
+        XCTAssertEqual(UnitPresets.normalized(amount: 1.5, unit: "kg").unit, "g")
+        XCTAssertEqual(UnitPresets.normalized(amount: 2, unit: "L").amount, 2000, accuracy: 0.001)
+        XCTAssertEqual(UnitPresets.normalized(amount: 2, unit: "l").unit, "ml")
+        XCTAssertEqual(UnitPresets.normalized(amount: 3, unit: "Stück").unit, "Stück")
+        XCTAssertEqual(UnitPresets.unitKey("KG"), UnitPresets.unitKey("g"))
+        XCTAssertNotEqual(UnitPresets.unitKey("g"), UnitPresets.unitKey("ml"))
+    }
+
+    func testStockInOtherUnitIsNotTreatedAsEmpty() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Äpfel", unit: "kg")
+        buy(context, item, amount: 1, unit: "kg", daysAgo: 20)
+        buy(context, item, amount: 1, unit: "kg", daysAgo: 14)
+        buy(context, item, amount: 1, unit: "kg", daysAgo: 8)
+        stock(context, item, amount: 6, unit: "Stück")   // nicht vergleichbar mit kg
+
+        XCTAssertTrue(suggest(context).isEmpty, "Vorrat in „Stück“ darf nicht als leer gelten")
+    }
+
+    func testStockInGramsMatchesPurchaseInKilograms() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Mehl", unit: "kg")
+        buy(context, item, amount: 1, unit: "kg", daysAgo: 20)
+        buy(context, item, amount: 1, unit: "kg", daysAgo: 14)
+        buy(context, item, amount: 1, unit: "kg", daysAgo: 8)
+        // 4000 g = 4 kg bei Ø 1 kg pro 6 Tage → reicht ~24 Tage: kein Vorschlag.
+        stock(context, item, amount: 4000, unit: "g")
+        XCTAssertTrue(suggest(context).isEmpty)
+    }
+
+    func testOnlyUnitOfLatestPurchaseIsEvaluated() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Reis", unit: "Packung")
+        // Alte Käufe in Packung, der jüngste Kauf in kg: nur kg zählt (hier nur 1 Kauftag → keine Prognose).
+        buy(context, item, amount: 1, unit: "Packung", daysAgo: 30)
+        buy(context, item, amount: 1, unit: "Packung", daysAgo: 20)
+        buy(context, item, amount: 1, unit: "Packung", daysAgo: 10)
+        buy(context, item, amount: 1, unit: "kg", daysAgo: 2)
+        XCTAssertTrue(suggest(context).isEmpty)
+    }
+
+    func testSuggestedUnitIsLatestPurchaseUnit() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Kartoffeln", unit: "kg")
+        buy(context, item, amount: 2, unit: "kg", daysAgo: 20)
+        buy(context, item, amount: 2, unit: "kg", daysAgo: 14)
+        buy(context, item, amount: 2, unit: "kg", daysAgo: 8)
+        let suggestion = suggest(context).first { $0.item === item }
+        XCTAssertEqual(suggestion?.kind, .runningOut)
+        XCTAssertEqual(suggestion?.suggestedUnit, "kg")
+        XCTAssertEqual(suggestion?.suggestedAmount ?? 0, 2, accuracy: 0.001)
+    }
+
+    // MARK: - Ausgeblendete Zonen
+
+    func testHiddenZoneStockIgnoredForExpiry() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Tiefkühlpizza")
+        let entry = stock(context, item, bestInDays: 1)
+        entry.zone = .freezer
+
+        let visible = Set(Zone.allCases).subtracting([.freezer])
+        let hidden = DefaultSuggestionEngine(visibleZones: visible).suggestions(context: context)
+        XCTAssertTrue(hidden.isEmpty)
+        let all = DefaultSuggestionEngine().suggestions(context: context)
+        XCTAssertEqual(all.first?.kind, .expiresSoon)
+    }
+
+    func testItemWithHiddenPreferredZoneNotSuggestedForRunningOutOrStaple() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Spülmittel", staple: true)
+        item.preferredZone = .household
+        buy(context, item, daysAgo: 30)
+        buy(context, item, daysAgo: 20)
+        buy(context, item, daysAgo: 10)
+
+        XCTAssertFalse(suggest(context).isEmpty)
+        let visible = Set(Zone.allCases).subtracting([.household])
+        XCTAssertTrue(DefaultSuggestionEngine(visibleZones: visible).suggestions(context: context).isEmpty)
+    }
+
+    // MARK: - Stabile IDs
+
+    func testSuggestionIDsAreStableAcrossRuns() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Joghurt")
+        stock(context, item, bestInDays: 1)
+        let first = suggest(context).map(\.id)
+        let second = suggest(context).map(\.id)
+        XCTAssertEqual(first, second)
+        XCTAssertFalse(first.isEmpty)
+    }
+
     func testEmptyStockWithHistorySuggests() {
         let context = makeContext()
         let item = makeItem(context, name: "Eier", unit: "Packung")
+        // Mindestens 3 Kauftage (`minBuyDaysForPrediction`), sonst keine Prognose.
+        buy(context, item, daysAgo: 27)
         buy(context, item, daysAgo: 18)
         buy(context, item, daysAgo: 9)
         // Kein Vorrat, aber Kaufhistorie → Intervall-Regel mit 0 Tagen Reichweite.
@@ -219,14 +396,25 @@ final class SuggestionEngineTests: XCTestCase {
     func testOutOfStockStapleWithHistory() {
         let context = makeContext()
         let item = makeItem(context, name: "Butter", staple: true)
+        // Nur 2 Käufe → keine Intervall-Prognose; kein Vorrat → Grundnahrungsmittel-Regel greift.
         buy(context, item, daysAgo: 40)
         buy(context, item, daysAgo: 12)
-        stock(context, item, amount: 0.00001)   // faktisch leer (unter 2 % vom Fenster)
 
-        // 0.00001 * ...: Reichweite winzig → runningOut gewinnt gegen staple;
-        // ohne Vorrat-Eintrag wäre es outOfStockStaple.
         let kinds = suggest(context).filter { $0.item === item }.map(\.kind)
-        XCTAssertTrue(Set(kinds).isSuperset(of: [.runningOut]))
+        XCTAssertEqual(kinds, [.outOfStockStaple])
+    }
+
+    func testAlmostEmptyStockLetsRunningOutBeatStaple() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Butter", staple: true)
+        buy(context, item, daysAgo: 52)
+        buy(context, item, daysAgo: 26)
+        buy(context, item, daysAgo: 12)
+        stock(context, item, amount: 0.00001)   // faktisch leer, aber > 0 → Staple greift nicht
+
+        // Reichweite winzig → runningOut; die Staple-Regel greift wegen vorhandenem Eintrag nicht.
+        let kinds = suggest(context).filter { $0.item === item }.map(\.kind)
+        XCTAssertEqual(kinds, [.runningOut])
     }
 
     func testOutOfStockStapleGracePeriodForNewItems() {
@@ -267,12 +455,68 @@ final class SuggestionEngineTests: XCTestCase {
     func testOnlyMostUrgentSuggestionPerItem() {
         let context = makeContext()
         let item = makeItem(context, name: "Milch", unit: "Flasche", staple: true)
+        buy(context, item, amount: 2, daysAgo: 15)
         buy(context, item, amount: 2, daysAgo: 10)
         buy(context, item, amount: 2, daysAgo: 5)
-        stock(context, item, amount: 1, bestInDays: 0)             // läuft heute ab
+        stock(context, item, amount: 0.9, bestInDays: 0)             // läuft heute ab
 
         let forItem = suggest(context).filter { $0.item === item }
         XCTAssertEqual(forItem.count, 1)
         XCTAssertEqual(forItem.first?.kind, .expiresSoon)          // dringender als runningOut
+    }
+
+    // MARK: - ItemStats
+
+    func testItemStatsDoNotMixUnits() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Zucker", unit: "kg")
+        buy(context, item, amount: 1, unit: "kg", daysAgo: 30)
+        buy(context, item, amount: 500, unit: "g", daysAgo: 20)
+        buy(context, item, amount: 1.5, unit: "KG", daysAgo: 10)
+
+        let stats = ItemStatsEngine.build(context: context)
+        XCTAssertEqual(stats.count, 1)
+        let stat = stats[0]
+        // Jüngster Kauf in „KG“ → kg/g werden in Basiseinheit zusammengerechnet:
+        // (1000 + 500 + 1500) / 3 = 1000 g = 1 kg pro Kauftag.
+        XCTAssertEqual(stat.unit, "KG")
+        XCTAssertEqual(stat.avgAmount, 1.0, accuracy: 0.001)
+        XCTAssertEqual(stat.buyCount, 3)
+        XCTAssertEqual(stat.avgIntervalDays ?? 0, 10, accuracy: 0.001)
+    }
+
+    func testItemStatsIgnoreOtherUnitGroupAndOldPurchases() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Eier", unit: "Packung")
+        buy(context, item, amount: 10, unit: "Stück", daysAgo: 300)   // außerhalb des Fensters
+        buy(context, item, amount: 1, unit: "Packung", daysAgo: 30)
+        buy(context, item, amount: 3, unit: "Packung", daysAgo: 20)
+        buy(context, item, amount: 0, unit: "Packung", daysAgo: 15)   // Menge 0 ignoriert
+
+        let stat = ItemStatsEngine.build(context: context).first
+        XCTAssertEqual(stat?.unit, "Packung")
+        XCTAssertEqual(stat?.buyCount, 2)
+        XCTAssertEqual(stat?.avgAmount ?? 0, 2, accuracy: 0.001)
+    }
+
+    func testItemStatMatchesSuggestionInterval() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Brot")
+        buy(context, item, daysAgo: 20)
+        buy(context, item, daysAgo: 14)
+        buy(context, item, daysAgo: 8)
+
+        let stat = ItemStatsEngine.build(context: context).first
+        XCTAssertEqual(stat?.avgIntervalDays ?? 0, 6, accuracy: 0.001)
+        let detail = suggest(context).first { $0.item === item }?.detail ?? ""
+        XCTAssertTrue(detail.contains("etwa alle 6 Tage"), detail)
+    }
+
+    func testItemStatIDsAreStable() {
+        let context = makeContext()
+        let item = makeItem(context, name: "Brot")
+        buy(context, item, daysAgo: 5)
+        XCTAssertEqual(ItemStatsEngine.build(context: context).map(\.id),
+                       ItemStatsEngine.build(context: context).map(\.id))
     }
 }
