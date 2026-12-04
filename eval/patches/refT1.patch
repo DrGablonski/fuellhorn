@@ -1,0 +1,70 @@
+diff --git a/Sources/FuellhornKit/Core/Store.swift b/Sources/FuellhornKit/Core/Store.swift
+index 69d9ddc..7c1624b 100644
+--- a/Sources/FuellhornKit/Core/Store.swift
++++ b/Sources/FuellhornKit/Core/Store.swift
+@@ -351,6 +351,30 @@ enum ListOps {
+         context.fhSave()
+     }
+ 
++    /// Alle gekauften Einträge auf einmal ins Lager (wie `stockIn`), atomar mit genau EINEM Save.
++    /// Liefert die Anzahl der von der Liste entfernten Einträge.
++    @discardableResult
++    static func stockInAllBought(context: ModelContext) -> Int {
++        let bought: [ShoppingEntry] = (try? context.fetch(
++            FetchDescriptor<ShoppingEntry>(predicate: #Predicate { $0.isBought })
++        )) ?? []
++        guard !bought.isEmpty else { return 0 }
++        for entry in bought {
++            if let item = entry.item, entry.amount > 0 {
++                Stock.addWithoutSaving(
++                    item: item,
++                    amount: entry.amount,
++                    unit: entry.unit,
++                    zone: ZoneManager.shared.resolve(item.preferredZone),
++                    recordPurchase: true,
++                    context: context
++                )
++            }
++            context.delete(entry)
++        }
++        return context.fhSave() ? bought.count : 0
++    }
++
+     static func remove(_ entry: ShoppingEntry, context: ModelContext) {
+         context.delete(entry)
+         context.fhSave()
+diff --git a/Sources/FuellhornKit/Features/ShoppingList/ShoppingListView.swift b/Sources/FuellhornKit/Features/ShoppingList/ShoppingListView.swift
+index 526a18e..d7b5e27 100644
+--- a/Sources/FuellhornKit/Features/ShoppingList/ShoppingListView.swift
++++ b/Sources/FuellhornKit/Features/ShoppingList/ShoppingListView.swift
+@@ -414,7 +414,7 @@ struct ShoppingListView: View {
+                         }
+                         if bought.count > 1 {
+                             Button {
+-                                stockInAll(bought)
++                                stockInAll()
+                             } label: {
+                                 Label("Gekauftes komplett ins Lager", systemImage: "archivebox.fill")
+                                     .font(.headline)
+@@ -422,6 +422,7 @@ struct ShoppingListView: View {
+                                     .padding(.vertical, 4)
+                             }
+                             .buttonStyle(.borderedProminent)
++                            .accessibilityIdentifier("shoppingList.stockInAll")
+                             .listRowInsets(EdgeInsets())
+                         }
+                     }
+@@ -499,11 +500,9 @@ struct ShoppingListView: View {
+         }
+     }
+ 
+-    private func stockInAll(_ bought: [ShoppingEntry]) {
++    private func stockInAll() {
+         withAnimation(FH.anim) {
+-            for entry in bought where entry.fhIsAlive {
+-                ListOps.stockIn(entry, context: context)
+-            }
++            ListOps.stockInAllBought(context: context)
+         }
+     }
+ }

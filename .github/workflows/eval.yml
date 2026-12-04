@@ -1,0 +1,46 @@
+# Temporär: führt Suite + versteckte Probe-Tests für jeden Ablations-Patch aus.
+name: Ablation-Probes
+on:
+  push:
+    branches: [eval/ablation]
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      ids: ${{ steps.ls.outputs.ids }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ls
+        run: echo "ids=$(jq -R . eval/batch.txt | jq -cs .)" >> "$GITHUB_OUTPUT"
+  probe:
+    needs: list
+    runs-on: macos-26
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        id: ${{ fromJson(needs.list.outputs.ids) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Patch anwenden
+        run: |
+          mkdir -p out
+          if [ -s eval/patches/${{ matrix.id }}.patch ]; then git apply --whitespace=nowarn eval/patches/${{ matrix.id }}.patch; fi
+      - name: Suite
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee out/suite.log
+      - name: Probes
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          task=$(cat eval/tasks/${{ matrix.id }})
+          cp eval/probes/ProbeSupport.swift eval/probes/Probe${task}Tests.swift Tests/FuellhornKitTests/
+          swift test --filter "Probe${task}Tests" 2>&1 | tee out/probes.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: res-${{ matrix.id }}
+          path: out
+          retention-days: 3

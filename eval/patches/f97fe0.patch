@@ -1,0 +1,270 @@
+diff --git a/Sources/FuellhornKit/Core/Store.swift b/Sources/FuellhornKit/Core/Store.swift
+index 69d9ddc..a406641 100644
+--- a/Sources/FuellhornKit/Core/Store.swift
++++ b/Sources/FuellhornKit/Core/Store.swift
+@@ -336,6 +336,34 @@ enum ListOps {
+     /// Atomar: genau EIN Save. Zielzone = `zone` oder die (sichtbare) Lieblingszone des Artikels.
+     /// Menge <= 0 oder Eintrag ohne Artikel → Listeneintrag wird nur gelöscht.
+     static func stockIn(_ entry: ShoppingEntry, to zone: Zone? = nil, context: ModelContext) {
++        stockInWithoutSaving(entry, to: zone, context: context)
++        context.fhSave()
++    }
++
++    /// "Gekauftes komplett ins Lager": alle abgehakten Listeneinträge wandern nacheinander
++    /// in den Vorrat – pro Eintrag genau wie `stockIn` (Menge/Einheit in den Zielvorrat,
++    /// Kaufhistorie, Listeneintrag verschwindet; Menge <= 0 oder ohne Artikel → nur löschen).
++    /// Atomar für alle Einträge: genau EIN Save am Ende.
++    /// - Returns: Anzahl der von der Liste entfernten Einträge.
++    @discardableResult
++    static func stockInAllBought(context: ModelContext) -> Int {
++        let bought: [ShoppingEntry] = (try? context.fetch(
++            FetchDescriptor<ShoppingEntry>(predicate: #Predicate { $0.isBought })
++        )) ?? []
++        for entry in bought {
++            stockInWithoutSaving(entry, context: context)
++        }
++        context.fhSave()
++        return bought.count
++    }
++
++    /// Kern von "Ins Lager" OHNE Save: bucht den Kauf in den Vorrat und löscht den
++    /// Listeneintrag. Genutzt von `stockIn` und `stockInAllBought`, die selbst speichern.
++    private static func stockInWithoutSaving(
++        _ entry: ShoppingEntry,
++        to zone: Zone? = nil,
++        context: ModelContext
++    ) {
+         if let item = entry.item, entry.amount > 0 {
+             let targetZone = zone ?? ZoneManager.shared.resolve(item.preferredZone)
+             Stock.addWithoutSaving(
+@@ -348,7 +376,6 @@ enum ListOps {
+             )
+         }
+         context.delete(entry)
+-        context.fhSave()
+     }
+ 
+     static func remove(_ entry: ShoppingEntry, context: ModelContext) {
+diff --git a/Sources/FuellhornKit/Features/ShoppingList/ShoppingListView.swift b/Sources/FuellhornKit/Features/ShoppingList/ShoppingListView.swift
+index 526a18e..31b67cd 100644
+--- a/Sources/FuellhornKit/Features/ShoppingList/ShoppingListView.swift
++++ b/Sources/FuellhornKit/Features/ShoppingList/ShoppingListView.swift
+@@ -414,7 +414,7 @@ struct ShoppingListView: View {
+                         }
+                         if bought.count > 1 {
+                             Button {
+-                                stockInAll(bought)
++                                stockInAllBought()
+                             } label: {
+                                 Label("Gekauftes komplett ins Lager", systemImage: "archivebox.fill")
+                                     .font(.headline)
+@@ -423,6 +423,7 @@ struct ShoppingListView: View {
+                             }
+                             .buttonStyle(.borderedProminent)
+                             .listRowInsets(EdgeInsets())
++                            .accessibilityIdentifier("shoppingList.stockInAllBought")
+                         }
+                     }
+                 }
+@@ -499,11 +500,11 @@ struct ShoppingListView: View {
+         }
+     }
+ 
+-    private func stockInAll(_ bought: [ShoppingEntry]) {
++    /// "Gekauftes komplett ins Lager": EINE atomare Operation für alle abgehakten
++    /// Einträge (genau ein Save) – siehe `ListOps.stockInAllBought`.
++    private func stockInAllBought() {
+         withAnimation(FH.anim) {
+-            for entry in bought where entry.fhIsAlive {
+-                ListOps.stockIn(entry, context: context)
+-            }
++            _ = ListOps.stockInAllBought(context: context)
+         }
+     }
+ }
+diff --git a/Tests/FuellhornKitTests/StoreTests.swift b/Tests/FuellhornKitTests/StoreTests.swift
+index 99835dc..699fba3 100644
+--- a/Tests/FuellhornKitTests/StoreTests.swift
++++ b/Tests/FuellhornKitTests/StoreTests.swift
+@@ -162,6 +162,131 @@ final class StoreTests: StoreTestCase {
+         XCTAssertEqual(purchases(context).count, 1)
+     }
+ 
++    // MARK: - ListOps.stockInAllBought
++
++    func testStockInAllBoughtMovesAllBoughtEntriesAtOnce() {
++        let context = makeContext()
++        let milk = makeItem(context: context) // Testmilch: Flasche, Kühlschrank
++        let bread = Catalog.findOrCreateItem(named: "Testbrot", unit: "Packung", zone: .pantry, context: context)
++        let butter = Catalog.findOrCreateItem(named: "Testbutter", unit: "Stück", zone: .fridge, context: context)
++
++        context.insert(ShoppingEntry(item: milk, amount: 2, unit: "Flasche", isBought: true))
++        context.insert(ShoppingEntry(item: bread, amount: 3, unit: "Packung", isBought: true))
++        context.insert(ShoppingEntry(item: butter, amount: 1, unit: "Stück")) // bleibt offen
++        context.fhSave()
++
++        let removed = ListOps.stockInAllBought(context: context)
++
++        XCTAssertEqual(removed, 2)
++        let remaining = shopping(context)
++        XCTAssertEqual(remaining.count, 1, "offene Einträge bleiben auf der Liste")
++        XCTAssertTrue(remaining.first?.item === butter)
++
++        let all = inventory(context)
++        XCTAssertEqual(all.count, 2)
++        let milkStock = all.first { $0.item === milk }
++        XCTAssertEqual(milkStock?.amount, 2)
++        XCTAssertEqual(milkStock?.unit, "Flasche")
++        XCTAssertEqual(milkStock?.zone, .fridge)
++        let breadStock = all.first { $0.item === bread }
++        XCTAssertEqual(breadStock?.amount, 3)
++        XCTAssertEqual(breadStock?.zone, .pantry)
++
++        let records = purchases(context)
++        XCTAssertEqual(records.count, 2, "jeder Eintrag vermerkt seinen eigenen Kauf")
++        XCTAssertTrue(records.allSatisfy { $0.amount > 0 })
++    }
++
++    func testStockInAllBoughtMergesSameItemIntoOneInventoryEntry() {
++        let context = makeContext()
++        let item = makeItem(context: context)
++        context.insert(ShoppingEntry(item: item, amount: 1, unit: "Flasche", isBought: true))
++        context.insert(ShoppingEntry(item: item, amount: 2, unit: "Flasche", isBought: true))
++        context.fhSave()
++
++        let removed = ListOps.stockInAllBought(context: context)
++
++        XCTAssertEqual(removed, 2)
++        let all = inventory(context)
++        XCTAssertEqual(all.count, 1, "gleicher Artikel/Einheit/Zone wird zusammengefasst – wie bei einzelnem „Ins Lager“")
++        XCTAssertEqual(all.first?.amount, 3)
++        XCTAssertEqual(purchases(context).count, 2, "jeder Listeneintrag vermerkt seinen eigenen Kauf")
++    }
++
++    func testStockInAllBoughtDeletesItemlessAndZeroEntriesWithoutStock() {
++        let context = makeContext()
++        let item = makeItem(context: context)
++        context.insert(ShoppingEntry(item: nil, amount: 2, unit: "Flasche", isBought: true))
++        context.insert(ShoppingEntry(item: item, amount: 0, unit: "Flasche", isBought: true))
++        context.insert(ShoppingEntry(item: item, amount: 1, unit: "Flasche", isBought: true))
++        context.fhSave()
++
++        let removed = ListOps.stockInAllBought(context: context)
++
++        XCTAssertEqual(removed, 3, "alle gekauften Einträge verschwinden von der Liste")
++        XCTAssertTrue(shopping(context).isEmpty)
++        let all = inventory(context)
++        XCTAssertEqual(all.count, 1, "nur der echte Eintrag wandert ins Lager")
++        XCTAssertEqual(all.first?.amount, 1)
++        XCTAssertEqual(purchases(context).count, 1)
++    }
++
++    func testStockInAllBoughtPersistsPendingChangesWithOneSave() {
++        let context = makeContext()
++        let item = makeItem(context: context)
++        // Bewusst NICHT gespeichert: die Operation muss auch noch nicht
++        // gespeicherte Änderungen einsammeln und mit genau einem Save festhalten.
++        context.insert(ShoppingEntry(item: item, amount: 1, unit: "Flasche", isBought: true))
++        context.insert(ShoppingEntry(item: item, amount: 2, unit: "Flasche", isBought: true))
++        XCTAssertTrue(context.hasChanges)
++
++        let removed = ListOps.stockInAllBought(context: context)
++
++        XCTAssertEqual(removed, 2)
++        XCTAssertFalse(context.hasChanges, "ein Save am Ende – alles fest gespeichert")
++        XCTAssertTrue(shopping(context).isEmpty)
++        XCTAssertEqual(inventory(context).count, 1)
++        XCTAssertEqual(inventory(context).first?.amount, 3)
++        XCTAssertEqual(purchases(context).count, 2)
++    }
++
++    func testStockInAllBoughtWithoutBoughtEntriesDoesNothing() {
++        let context = makeContext()
++        let item = makeItem(context: context)
++        _ = ListOps.add(item: item, amount: 1, unit: "Flasche", context: context)
++
++        let removed = ListOps.stockInAllBought(context: context)
++
++        XCTAssertEqual(removed, 0)
++        XCTAssertEqual(shopping(context).count, 1, "offene Einträge bleiben auf der Liste")
++        XCTAssertTrue(inventory(context).isEmpty)
++        XCTAssertTrue(purchases(context).isEmpty)
++    }
++
++    func testStockInAllBoughtUsesVisibleZoneLikeStockIn() {
++        let manager = ZoneManager.shared
++        let before = manager.hiddenRaw
++        defer {
++            // Nicht dauerhaft verändern: alten Zustand wiederherstellen.
++            manager.reset()
++            for zone in Zone.allCases where before.split(separator: ",").contains(Substring(zone.rawValue)) {
++                manager.toggle(zone)
++            }
++        }
++        manager.reset()
++        manager.toggle(.fridge) // Lieblingszone des Artikels ist ausgeblendet
++
++        let context = makeContext()
++        let item = makeItem(context: context) // Testmilch → .fridge
++        context.insert(ShoppingEntry(item: item, amount: 1, unit: "Flasche", isBought: true))
++        context.fhSave()
++
++        ListOps.stockInAllBought(context: context)
++
++        XCTAssertEqual(inventory(context).first?.zone, .freezer,
++                       "erste sichtbare Zone statt des ausgeblendeten „Kühlschranks“")
++    }
++
+     // MARK: - Stock.update
+ 
+     func testUpdateMergesIntoMatchingEntry() {
+diff --git a/Tests/FuellhornUITests/ShoppingFlowUITests.swift b/Tests/FuellhornUITests/ShoppingFlowUITests.swift
+index db51d37..59fd6f0 100644
+--- a/Tests/FuellhornUITests/ShoppingFlowUITests.swift
++++ b/Tests/FuellhornUITests/ShoppingFlowUITests.swift
+@@ -38,4 +38,45 @@ final class ShoppingFlowUITests: FuellhornUITestCase {
+         XCTAssertTrue(row.waitForExistence(timeout: timeout), "Milch nicht im Vorrat")
+         XCTAssertTrue(row.label.contains("1 Flasche"), "Zeile: \(row.label)")
+     }
++
++    /// Zwei Artikel abhaken → „Gekauftes komplett ins Lager“ legt BEIDE auf einmal ins Lager.
++    @MainActor
++    func testZweiGekaufteArtikelKomplettInsLagerLegen() {
++        let app = launchApp()
++        openTab("Liste", in: app, expectingTitle: "Einkaufsliste")
++
++        // Zwei Katalog-Artikel über die Eingabezeile (Enter nimmt die Katalog-Einheit).
++        let input = app.textFields["shoppingList.input"]
++        tap(input, "Eingabezeile")
++        input.typeText("Milch\n")
++        let milkToggle = app.buttons["shoppingList.toggle.Milch"]
++        XCTAssertTrue(milkToggle.waitForExistence(timeout: timeout), "Milch nicht auf der Liste")
++        input.typeText("Toastbrot\n")
++        let breadToggle = app.buttons["shoppingList.toggle.Toastbrot"]
++        XCTAssertTrue(breadToggle.waitForExistence(timeout: timeout), "Toastbrot nicht auf der Liste")
++        // Leeres Enter schließt die Tastatur (damit die Liste wieder frei ist).
++        input.typeText("\n")
++
++        milkToggle.tap()
++        breadToggle.tap()
++
++        // Der Sammel-Knopf erscheint, sobald mindestens zwei Einträge gekauft sind.
++        let stockInAll = app.buttons["shoppingList.stockInAllBought"]
++        XCTAssertTrue(stockInAll.waitForExistence(timeout: timeout),
++                      "„Gekauftes komplett ins Lager“ nicht sichtbar")
++        stockInAll.tap()
++
++        waitUntilGone(app.buttons["shoppingList.stockInAllBought"], "Sammel-Knopf")
++        XCTAssertTrue(app.staticTexts["Liste ist leer"].waitForExistence(timeout: timeout),
++                      "Liste nach dem Einlagern nicht leer")
++
++        // Beide sind im Vorrat angekommen – mit der Katalog-Einheit.
++        openTab("Vorrat", in: app, expectingTitle: "Vorrat")
++        let milkRow = app.buttons["inventory.row.Milch"]
++        XCTAssertTrue(milkRow.waitForExistence(timeout: timeout), "Milch nicht im Vorrat")
++        XCTAssertTrue(milkRow.label.contains("1 Flasche"), "Zeile: \(milkRow.label)")
++        let breadRow = app.buttons["inventory.row.Toastbrot"]
++        XCTAssertTrue(breadRow.waitForExistence(timeout: timeout), "Toastbrot nicht im Vorrat")
++        XCTAssertTrue(breadRow.label.contains("1 Packung"), "Zeile: \(breadRow.label)")
++    }
+ }

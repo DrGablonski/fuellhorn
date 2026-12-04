@@ -1,0 +1,67 @@
+diff --git a/Sources/FuellhornKit/Features/Inventory/InventoryView.swift b/Sources/FuellhornKit/Features/Inventory/InventoryView.swift
+index a5dca3c..de943cc 100644
+--- a/Sources/FuellhornKit/Features/Inventory/InventoryView.swift
++++ b/Sources/FuellhornKit/Features/Inventory/InventoryView.swift
+@@ -14,11 +14,25 @@ struct InventoryView: View {
+     @State private var showQuickAdd = false
+     /// Eintrag, dessen Bearbeitungsblatt offen ist – EIN Blatt für die ganze Liste.
+     @State private var editingEntry: InventoryEntry?
++    /// Gecachte Zahl für den MHD-Hinweis (nicht im body berechnen).
++    @State private var expiringCount = 0
+ 
+     var body: some View {
+         NavigationStack {
+             VStack(spacing: 0) {
+                 InvZoneFilterBar(selected: $selectedZone, visible: zoneManager.visibleZones)
++                if expiringCount > 0 {
++                    Label(
++                        expiringCount == 1 ? "1 Artikel läuft bald ab" : "\(expiringCount) Artikel laufen bald ab",
++                        systemImage: "clock.badge.exclamationmark"
++                    )
++                    .font(.subheadline.weight(.semibold))
++                    .foregroundStyle(FH.warning)
++                    .frame(maxWidth: .infinity, alignment: .leading)
++                    .padding(.horizontal, FH.pad)
++                    .padding(.vertical, 6)
++                    .accessibilityIdentifier("inventory.expiryNotice")
++                }
+                 headerLine
+                 content
+             }
+@@ -42,10 +56,18 @@ struct InventoryView: View {
+             // sonst bliebe die Liste leer, ohne sichtbaren Chip zum Abwählen.
+             .onChange(of: zoneManager.visibleZones) { _, visible in
+                 if let selectedZone, !visible.contains(selectedZone) { self.selectedZone = nil }
++                recomputeExpiring()
+             }
++            .task { recomputeExpiring() }
++            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in recomputeExpiring() }
++            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in recomputeExpiring() }
+         }
+     }
+ 
++    private func recomputeExpiring() {
++        expiringCount = ExpiryNotice.count(context: context, visibleZones: Set(zoneManager.visibleZones))
++    }
++
+     // MARK: - Inhalt
+ 
+     @ViewBuilder private var content: some View {
+diff --git a/Sources/FuellhornKit/Logic/ExpiryNotice.swift b/Sources/FuellhornKit/Logic/ExpiryNotice.swift
+new file mode 100644
+index 0000000..4987119
+--- /dev/null
++++ b/Sources/FuellhornKit/Logic/ExpiryNotice.swift
+@@ -0,0 +1,12 @@
++import SwiftData
++
++/// Zahl für den Hinweis „N Artikel laufen bald ab“ im Vorrat – exakt die
++/// „Bald abgelaufen“-Gruppe der Vorschläge (gleiche Engine, gleiche Regeln).
++enum ExpiryNotice {
++    static func count(context: ModelContext, visibleZones: Set<Zone>) -> Int {
++        DefaultSuggestionEngine(visibleZones: visibleZones)
++            .suggestions(context: context)
++            .filter { $0.kind == .expiresSoon }
++            .count
++    }
++}

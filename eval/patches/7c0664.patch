@@ -1,0 +1,288 @@
+diff --git a/Sources/FuellhornKit/Features/Inventory/InventoryView.swift b/Sources/FuellhornKit/Features/Inventory/InventoryView.swift
+index a5dca3c..4c38840 100644
+--- a/Sources/FuellhornKit/Features/Inventory/InventoryView.swift
++++ b/Sources/FuellhornKit/Features/Inventory/InventoryView.swift
+@@ -5,6 +5,7 @@ import SwiftData
+ /// mit sofortigen −/+-Knöpfchen und MHD-Warnung.
+ struct InventoryView: View {
+     @Environment(\.modelContext) private var context
++    @Environment(\.scenePhase) private var scenePhase
+     @Query private var entries: [InventoryEntry]
+     @ObservedObject private var zoneManager = ZoneManager.shared
+ 
+@@ -14,12 +15,17 @@ struct InventoryView: View {
+     @State private var showQuickAdd = false
+     /// Eintrag, dessen Bearbeitungsblatt offen ist – EIN Blatt für die ganze Liste.
+     @State private var editingEntry: InventoryEntry?
++    /// Zählung für den Hinweis „N Artikel laufen bald ab“, gecacht wie in
++    /// `SuggestionsView`: berechnet nur beim Ansichtsaufbau und nach
++    /// Datenspeichern – nie bei jedem body-Durchlauf.
++    @State private var expiryNoticeCount = 0
+ 
+     var body: some View {
+         NavigationStack {
+             VStack(spacing: 0) {
+                 InvZoneFilterBar(selected: $selectedZone, visible: zoneManager.visibleZones)
+                 headerLine
++                expiryNotice
+                 content
+             }
+             .navigationTitle("Vorrat")
+@@ -40,8 +46,17 @@ struct InventoryView: View {
+             .searchable(text: $search, prompt: "Suchen …")
+             // Filter auf eine inzwischen ausgeblendete Zone zurücksetzen –
+             // sonst bliebe die Liste leer, ohne sichtbaren Chip zum Abwählen.
++            // Gleichzeitig den Ablaufen-Hinweis neu zählen (Zonen ändern das Ergebnis).
+             .onChange(of: zoneManager.visibleZones) { _, visible in
+                 if let selectedZone, !visible.contains(selectedZone) { self.selectedZone = nil }
++                recomputeExpiryNotice()
++            }
++            .task { recomputeExpiryNotice() }
++            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in recomputeExpiryNotice() }
++            // Über Mitternacht veraltet der Hinweis („läuft bald ab“ würde falsche N zeigen).
++            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in recomputeExpiryNotice() }
++            .onChange(of: scenePhase) { _, phase in
++                if phase == .active { recomputeExpiryNotice() }
+             }
+         }
+     }
+@@ -114,21 +129,12 @@ struct InventoryView: View {
+         }
+     }
+ 
+-    /// Kopfzeile: „12 Artikel · 3 laufen bald ab“
++    /// Kopfzeile: „12 Artikel“
+     private var headerLine: some View {
+         let all = filteredEntries
+-        let soon = all.filter { entry in
+-            guard let best = entry.bestBefore else { return false }
+-            let d = FHDate.daysUntil(best)
+-            return d >= 0 && d <= 3
+-        }.count
+         return HStack {
+             Text("\(all.count) \(all.count == 1 ? "Artikel" : "Artikel")")
+                 .foregroundStyle(.secondary)
+-            if soon > 0 {
+-                Text("· \(soon) \(soon == 1 ? "läuft" : "laufen") bald ab")
+-                    .foregroundStyle(FH.warning)
+-            }
+             Spacer()
+         }
+         .font(.subheadline)
+@@ -136,6 +142,30 @@ struct InventoryView: View {
+         .padding(.vertical, 6)
+     }
+ 
++    /// Hinweis „N Artikel laufen bald ab“ (nur bei N > 0, reiner Hinweis ohne Aktion).
++    /// N ist exakt die Anzahl der Einträge unter „Bald abgelaufen“ im Tab
++    /// „Vorschläge“ – beide zählen über `ExpiryNotice.count` bzw. dieselbe Engine.
++    @ViewBuilder private var expiryNotice: some View {
++        if expiryNoticeCount > 0 {
++            Text("\(expiryNoticeCount) Artikel laufen bald ab")
++                .font(.subheadline)
++                .foregroundStyle(FH.warning)
++                .frame(maxWidth: .infinity, alignment: .leading)
++                .padding(.horizontal, FH.pad)
++                .padding(.vertical, 6)
++                .accessibilityIdentifier("inventory.expiryNotice")
++        }
++    }
++
++    /// Zählt neu, wenn sich Vorrat oder Liste ändern (`ModelContext.didSave`),
++    /// die sichtbaren Zonen wechseln oder der Tag/die Aktivität wechselt.
++    private func recomputeExpiryNotice() {
++        expiryNoticeCount = ExpiryNotice.count(
++            context: context,
++            visibleZones: Set(zoneManager.visibleZones)
++        )
++    }
++
+     // MARK: - Filterung
+ 
+     private var filteredEntries: [InventoryEntry] {
+diff --git a/Sources/FuellhornKit/Logic/ExpiryNotice.swift b/Sources/FuellhornKit/Logic/ExpiryNotice.swift
+new file mode 100644
+index 0000000..659718c
+--- /dev/null
++++ b/Sources/FuellhornKit/Logic/ExpiryNotice.swift
+@@ -0,0 +1,22 @@
++import Foundation
++import SwiftData
++
++/// Hinweis „N Artikel laufen bald ab“ oben im Tab „Vorrat“.
++///
++/// Die Zählung ist EXAKT die der Gruppe „Bald abgelaufen“ im Tab „Vorschläge“:
++/// Beide zählen über `DefaultSuggestionEngine`, also mit denselben Regeln für
++/// stummgeschaltete Artikel, Artikel auf der Einkaufsliste, ausgeblendete Zonen,
++/// Menge > 0 und die Deduplizierung pro Artikel. Weil der Hinweis denselben
++/// Datenquellen folgt, reicht es, ihn bei `ModelContext.didSave` (und beim
++/// Wechsel der sichtbaren Zonen) neu zu berechnen – dann ändert er sich immer
++/// mit, wenn sich Vorrat oder Liste ändern.
++enum ExpiryNotice {
++    /// Anzahl der Artikel mit bald ablaufendem Vorrat (MHD heute, in der
++    /// Vergangenheit oder in den nächsten 3 Tagen; Vorrat in sichtbaren Zonen).
++    /// Entspricht der Anzahl Einträge unter „Bald abgelaufen“ im Tab „Vorschläge“.
++    static func count(context: ModelContext, visibleZones: Set<Zone>) -> Int {
++        DefaultSuggestionEngine(visibleZones: visibleZones)
++            .suggestions(context: context)
++            .count { $0.kind == .expiresSoon }
++    }
++}
+\ No newline at end of file
+diff --git a/Tests/FuellhornKitTests/ExpiryNoticeTests.swift b/Tests/FuellhornKitTests/ExpiryNoticeTests.swift
+new file mode 100644
+index 0000000..a085a86
+--- /dev/null
++++ b/Tests/FuellhornKitTests/ExpiryNoticeTests.swift
+@@ -0,0 +1,150 @@
++import XCTest
++import SwiftData
++@testable import FuellhornKit
++
++/// Tests für den Hinweis „N Artikel laufen bald ab“ im Tab „Vorrat“:
++/// N muss exakt der Anzahl der Einträge unter „Bald abgelaufen“ im Tab
++/// „Vorschläge“ entsprechen und sich mit Vorrat, Liste und Zonen ändern.
++@MainActor
++final class ExpiryNoticeTests: StoreTestCase {
++
++    // MARK: - Aufbau-Helfer
++
++    private func makeItem(_ context: ModelContext, name: String, muted: Bool = false) -> Item {
++        let item = Item(name: name, isMuted: muted)
++        context.insert(item)
++        return item
++    }
++
++    @discardableResult
++    private func stock(
++        _ context: ModelContext,
++        _ item: Item,
++        amount: Double = 1,
++        bestInDays: Int? = nil
++    ) -> InventoryEntry {
++        let best = bestInDays.flatMap { Calendar.current.date(byAdding: .day, value: $0, to: .now) }
++        let entry = InventoryEntry(item: item, amount: amount, bestBefore: best)
++        context.insert(entry)
++        return entry
++    }
++
++    /// Referenz: Anzahl der Einträge in der Gruppe „Bald abgelaufen“,
++    /// wie der Tab „Vorschläge“ sie zeigt (gleiche Engine, gleicher Filter).
++    private func suggestionsTabCount(
++        _ context: ModelContext,
++        visibleZones: Set<Zone> = Set(Zone.allCases)
++    ) -> Int {
++        DefaultSuggestionEngine(visibleZones: visibleZones)
++            .suggestions(context: context)
++            .count { $0.kind == .expiresSoon }
++    }
++
++    private var allZones: Set<Zone> { Set(Zone.allCases) }
++
++    // MARK: - Grundfälle
++
++    func testZeroWithoutExpiringStock() {
++        let context = makeContext()
++        stock(context, makeItem(context, name: "Butter"), bestInDays: 10)
++        stock(context, makeItem(context, name: "Nudeln"))   // ohne MHD
++
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), 0)
++        XCTAssertEqual(suggestionsTabCount(context), 0)
++    }
++
++    func testCountsExpiredTodayAndWithinThreeDays() {
++        let context = makeContext()
++        stock(context, makeItem(context, name: "Quark"), bestInDays: -2)   // abgelaufen
++        stock(context, makeItem(context, name: "Milch"), bestInDays: 0)    // heute
++        stock(context, makeItem(context, name: "Joghurt"), bestInDays: 3)  // in 3 Tagen
++        stock(context, makeItem(context, name: "Sahne"), bestInDays: 4)    // außer Fenster
++
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), 3)
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), suggestionsTabCount(context))
++    }
++
++    func testEmptyInventoryNotCounted() {
++        let context = makeContext()
++        stock(context, makeItem(context, name: "Eier"), amount: 0, bestInDays: 1)
++
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), 0)
++        XCTAssertEqual(suggestionsTabCount(context), 0)
++    }
++
++    func testItemWithMultipleEntriesCountedOnce() {
++        let context = makeContext()
++        let item = makeItem(context, name: "Mineralwasser")
++        stock(context, item, bestInDays: 1)
++        stock(context, item, bestInDays: 2)
++
++        // Der Artikel erscheint im Vorschläge-Tab nur einmal – der Hinweis zählt ihn auch nur einmal.
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), 1)
++        XCTAssertEqual(suggestionsTabCount(context), 1)
++    }
++
++    // MARK: - Regeln, die der Vorschläge-Tab teilt
++
++    func testItemOnShoppingListNotCounted() {
++        let context = makeContext()
++        let item = makeItem(context, name: "Aufschnitt")
++        stock(context, item, bestInDays: 1)
++        _ = ListOps.add(item: item, amount: 1, unit: item.defaultUnit, context: context)
++
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), 0)
++        XCTAssertEqual(suggestionsTabCount(context), 0)
++    }
++
++    func testMutedItemNotCounted() {
++        let context = makeContext()
++        stock(context, makeItem(context, name: "Käse", muted: true), bestInDays: 1)
++
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), 0)
++        XCTAssertEqual(suggestionsTabCount(context), 0)
++    }
++
++    func testHiddenZoneNotCounted() {
++        let context = makeContext()
++        let entry = stock(context, makeItem(context, name: "Tiefkühlpizza"), bestInDays: 1)
++        entry.zone = .freezer
++        let visible = allZones.subtracting([.freezer])
++
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: visible), 0)
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: visible), suggestionsTabCount(context, visibleZones: visible))
++        // Dieselbe Zone wieder eingeblendet → Hinweis zählt wieder.
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), 1)
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), suggestionsTabCount(context))
++    }
++
++    // MARK: - Aktualisierung bei Datenänderung
++
++    func testCountUpdatesWhenStockIsRemoved() {
++        let context = makeContext()
++        let entry = stock(context, makeItem(context, name: "Frischkäse"), bestInDays: 1)
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), 1)
++
++        Stock.remove(entry, context: context)
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), 0)
++    }
++
++    func testCountUpdatesWhenBestBeforeMovesOutOfWindow() {
++        let context = makeContext()
++        let entry = stock(context, makeItem(context, name: "Hefe"), bestInDays: 2)
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), 1)
++
++        // Bearbeiten-Blatt schiebt das MHD in 10 Tage: kein „bald abgelaufen“ mehr.
++        let later = Calendar.current.date(byAdding: .day, value: 10, to: .now) ?? .now
++        _ = Stock.update(entry, amount: entry.amount, unit: entry.unit, zone: entry.zone, bestBefore: later, context: context)
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), 0)
++    }
++
++    func testCountUpdatesWhenItemGoesOntoShoppingList() {
++        let context = makeContext()
++        let item = makeItem(context, name: "Schinken")
++        stock(context, item, bestInDays: 1)
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), 1)
++
++        _ = ListOps.add(item: item, amount: 1, unit: item.defaultUnit, context: context)
++        XCTAssertEqual(ExpiryNotice.count(context: context, visibleZones: allZones), 0)
++    }
++}
+\ No newline at end of file
