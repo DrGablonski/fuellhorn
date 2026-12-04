@@ -37,6 +37,7 @@ struct SuggestionsView: View {
                                 .foregroundStyle(.secondary)
                                 .listRowBackground(Color.clear)
                                 .listRowSeparator(.hidden)
+                                .accessibilityIdentifier("suggestions.count")
                         }
                         ForEach(groups, id: \.key) { kind, items in
                             Section(kind.displayName) {
@@ -113,6 +114,7 @@ private struct SugSuggestionRow: View {
             }
             .buttonStyle(.fhPressable)
             .accessibilityLabel("\(suggestion.item.name) auf die Einkaufsliste setzen")
+            .accessibilityIdentifier("suggestion.addToList.\(suggestion.item.name)")
         }
         .padding(.vertical, 4)
         .contextMenu {

@@ -34,6 +34,20 @@ public enum FuellhornStore {
     /// plus einmaliger Hinweis in `RootView`.
     public static func makeContainer() -> ModelContainer {
         let schema = Schema(versionedSchema: FuellhornSchemaV1.self)
+        #if DEBUG
+        // QA-Hook für die UI-Tests: `-fhUITest YES` startet mit frischem In-Memory-Speicher
+        // und ohne gespeicherte Einstellungen (siehe `FHUITest`).
+        if FHUITest.isActive {
+            FHUITest.resetPersistentDefaults()
+            let memoryConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+            do {
+                return try ModelContainer(for: schema, configurations: memoryConfig)
+            } catch {
+                // Im Testmodus nie auf den echten Speicher ausweichen.
+                fatalError("UI-Testmodus: In-Memory-ModelContainer fehlgeschlagen: \(error)")
+            }
+        }
+        #endif
         let config = ModelConfiguration(schema: schema)
         do {
             return try ModelContainer(

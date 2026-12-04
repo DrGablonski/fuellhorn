@@ -76,10 +76,12 @@ struct OnboardingView: View {
                         .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("onboarding.next")
 
                 Button("Überspringen") { finish() }
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("onboarding.skip")
             } else {
                 Button {
                     finish()
@@ -90,6 +92,7 @@ struct OnboardingView: View {
                         .padding(.vertical, 6)
                 }
                 .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("onboarding.start")
 
                 Button("Erst mit Beispieldaten ansehen") {
                     SeedData.addDemoData(context: context)
@@ -97,6 +100,7 @@ struct OnboardingView: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
+                .accessibilityIdentifier("onboarding.demo")
             }
         }
     }

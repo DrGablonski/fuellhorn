@@ -27,6 +27,7 @@ struct InventoryView: View {
                 FabButton(accessibilityLabel: "Etwas in den Vorrat legen") {
                     showQuickAdd = true
                 }
+                .accessibilityIdentifier("inventory.add")
                 .padding(.horizontal, FH.pad)
                 .padding(.bottom, FH.fabBottomPad)
             }
@@ -297,6 +298,7 @@ private struct InvEntryRow: View {
             }
             .buttonStyle(.fhPressable)
             .accessibilityHint("Öffnet die Bearbeitung")
+            .accessibilityIdentifier("inventory.row.\(name)")
 
             VStack(spacing: 4) {
                 Button(action: onIncrease) {
@@ -308,6 +310,7 @@ private struct InvEntryRow: View {
                 .buttonStyle(.fhPressable)
                 .foregroundStyle(FH.accent)
                 .accessibilityLabel("\(stepText) mehr von \(name)")
+                .accessibilityIdentifier("inventory.increase.\(name)")
 
                 Button(action: onDecrease) {
                     Image(systemName: "minus.circle")
@@ -318,6 +321,7 @@ private struct InvEntryRow: View {
                 .buttonStyle(.fhPressable)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel("\(stepText) weniger von \(name)")
+                .accessibilityIdentifier("inventory.decrease.\(name)")
             }
         }
         .padding(.vertical, 4)
@@ -401,6 +405,7 @@ private struct InvEntryEditSheet: View {
                         }
                     }
                     .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("inventoryEdit.delete")
                 }
             }
             .onChange(of: unit) { _, newUnit in
@@ -411,11 +416,13 @@ private struct InvEntryEditSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Abbrechen") { dismiss() }
+                        .accessibilityIdentifier("inventoryEdit.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Speichern") { save() }
                         .fontWeight(.semibold)
                         .disabled(amount <= 0)
+                        .accessibilityIdentifier("inventoryEdit.save")
                 }
             }
         }

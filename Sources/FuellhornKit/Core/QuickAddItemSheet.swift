@@ -58,6 +58,7 @@ struct QuickAddItemSheet: View {
                     TextField("Artikel (z. B. Milch)", text: $query)
                         .focused($nameFocused)
                         .submitLabel(.done)
+                        .accessibilityIdentifier("quickAdd.name")
                         .onChange(of: query) { _, new in
                             // Text wurde gerade durch Antippen eines Vorschlags gesetzt:
                             // Auswahl behalten, nicht sofort wieder abwählen.
@@ -128,11 +129,13 @@ struct QuickAddItemSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Abbrechen") { dismiss() }
+                        .accessibilityIdentifier("quickAdd.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(isInventory ? "Hinzufügen" : "Auf die Liste") { commit() }
                         .fontWeight(.semibold)
                         .disabled(!canCommit)
+                        .accessibilityIdentifier("quickAdd.commit")
                 }
             }
             .onAppear { nameFocused = true }

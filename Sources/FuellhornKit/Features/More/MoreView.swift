@@ -26,6 +26,7 @@ struct MoreView: View {
                     } label: {
                         Label("Kauf-Statistik", systemImage: "chart.bar.fill")
                     }
+                    .accessibilityIdentifier("more.stats")
                 }
 
                 Section("Organisation") {
@@ -34,6 +35,7 @@ struct MoreView: View {
                     } label: {
                         Label("Einstellungen", systemImage: "gearshape.fill")
                     }
+                    .accessibilityIdentifier("more.settings")
                 }
 
                 Section("Ausprobieren") {
@@ -54,6 +56,7 @@ struct MoreView: View {
                               systemImage: hasDemoData ? "trash" : "sparkles")
                             .foregroundStyle(.primary)
                     }
+                    .accessibilityIdentifier("more.demoData")
                     Button {
                         onboarded = false
                     } label: {

@@ -47,6 +47,7 @@ struct ShoppingListView: View {
                     FabButton(accessibilityLabel: "Neuer Artikel") {
                         showQuickAdd = true
                     }
+                    .accessibilityIdentifier("shoppingList.add")
                     .padding(.horizontal, FH.pad)
                     .padding(.bottom, FH.fabBottomPad)
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
@@ -132,6 +133,7 @@ struct ShoppingListView: View {
                     suggestions = Catalog.autocomplete(new, context: context, limit: 4)
                 }
                 .accessibilityLabel("Nächsten Artikel eintippen")
+                .accessibilityIdentifier("shoppingList.input")
             if !quickText.isEmpty {
                 Button {
                     quickText = ""
@@ -266,6 +268,7 @@ struct ShoppingListView: View {
         return HStack {
             Text(open == 1 ? "Noch 1 Artikel" : "Noch \(open) Artikel")
                 .font(.headline)
+                .accessibilityIdentifier("shoppingList.openCount")
             Spacer()
             if bought > 0 {
                 Text("\(bought) gekauft")
@@ -533,6 +536,7 @@ private struct ListOpenRow: View {
             }
             .buttonStyle(.fhPressable)
             .accessibilityLabel("\(name) abhaken")
+            .accessibilityIdentifier("shoppingList.toggle.\(name)")
 
             // Antippen des Textes öffnet das Bearbeiten-Blatt.
             Button(action: onEdit) {
@@ -558,6 +562,7 @@ private struct ListOpenRow: View {
             .buttonStyle(.fhPressable)
             .accessibilityLabel("\(name), \(amountText)")
             .accessibilityHint("Öffnet die Bearbeitung")
+            .accessibilityIdentifier("shoppingList.row.\(name)")
         }
         .padding(.vertical, 4)
     }
@@ -611,6 +616,7 @@ private struct ListBoughtRow: View {
             .buttonStyle(.fhPressable)
             .accessibilityLabel("\(name), \(amountText), gekauft")
             .accessibilityHint("Öffnet die Bearbeitung")
+            .accessibilityIdentifier("shoppingList.boughtRow.\(name)")
 
             Button(action: onStockIn) {
                 Text("Ins Lager")
@@ -622,6 +628,7 @@ private struct ListBoughtRow: View {
             }
             .buttonStyle(.fhPressable)
             .accessibilityLabel("\(name) ins Lager legen")
+            .accessibilityIdentifier("shoppingList.stockIn.\(name)")
 
             Button(action: onDelete) {
                 Image(systemName: "xmark.circle.fill")
@@ -630,6 +637,7 @@ private struct ListBoughtRow: View {
             }
             .buttonStyle(.fhPressable)
             .accessibilityLabel("\(name) löschen")
+            .accessibilityIdentifier("shoppingList.delete.\(name)")
         }
         .padding(.vertical, 4)
     }

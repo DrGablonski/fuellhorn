@@ -95,10 +95,12 @@ struct AmountStepper: View {
             .buttonStyle(.fhPressable)
             .disabled(!canDecrease)
             .accessibilityLabel("Weniger \(unit)")
+            .accessibilityIdentifier("amount.decrease")
 
             Text("\(FHAmount.string(amount)) \(unit)")
                 .font(.headline.monospacedDigit())
                 .frame(minWidth: 64)
+                .accessibilityIdentifier("amount.value")
 
             Button(action: increment) {
                 Image(systemName: "plus.circle.fill")
@@ -108,6 +110,7 @@ struct AmountStepper: View {
             .buttonStyle(.fhPressable)
             .disabled(!canIncrease)
             .accessibilityLabel("Mehr \(unit)")
+            .accessibilityIdentifier("amount.increase")
         }
         .foregroundStyle(FH.accent)
     }
