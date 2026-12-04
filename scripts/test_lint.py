@@ -105,6 +105,24 @@ Button("c") {}.accessibilityIdentifier("shoppingList.row.\\(item.name)")
                    "Text(\"a\").italic()\nlet c = Color(red: 1, green: 0, blue: 0)\n")
         self.assertEqual(self.rules(), ["design", "design"])
 
+    def test_ignored_save_in_value_returning_func(self):
+        self.write("Sources/FuellhornKit/Features/X.swift", """enum Ops {
+    static func moveAll(context: ModelContext) -> Int {
+        let n = 3
+        context.fhSave()
+        return n
+    }
+    static func ok(context: ModelContext) -> Int {
+        guard context.fhSave() else { return 0 }
+        return 1
+    }
+    static func plain(context: ModelContext) {
+        context.fhSave()
+    }
+}
+""")
+        self.assertEqual(self.rules(), ["ignored-save"])
+
     # -- Schema
 
     def test_new_required_property_without_version(self):

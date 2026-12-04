@@ -122,6 +122,35 @@ def check_engine_in_view(root: Path) -> list[Finding]:
     return out
 
 
+def check_ignored_save(root: Path) -> list[Finding]:
+    """Funktionen mit Rückgabewert dürfen das Ergebnis von `fhSave()` nicht verwerfen.
+
+    Häufigster Fehler der Ablation (Dez. 2026): Zählung zurückgegeben, obwohl Speichern scheiterte
+    und `fhSave()` per `rollback()` alles verworfen hat."""
+    out = []
+    func_re = re.compile(r"\bfunc\s+\w+[^{]*->\s*(?!Void\b|\(\s*\))[^{]+\{")
+    for f in swift_files(root, "Sources"):
+        lines = f.read_text().splitlines()
+        n = 0
+        while n < len(lines):
+            if not func_re.search(code_part(lines[n])):
+                n += 1
+                continue
+            depth, m = 0, n
+            while m < len(lines):
+                code = code_part(lines[m])
+                depth += code.count("{") - code.count("}")
+                if m > n and re.fullmatch(r"\s*\w+\.fhSave\(\)\s*", code) and not allowed(lines[m], "ignored-save"):
+                    out.append(Finding("ignored-save", rel(root, f), m + 1,
+                        "Ergebnis von fhSave() verworfen, obwohl die Funktion etwas zurückgibt: bei false wurde "
+                        "alles zurückgerollt – `guard context.fhSave() else { return 0 }` o. ä."))
+                if depth <= 0:
+                    break
+                m += 1
+            n += 1
+    return out
+
+
 def debug_mask(lines: list[str]) -> list[bool]:
     """Für jede Zeile: liegt sie (auch verschachtelt) in einem `#if DEBUG`-Zweig?"""
     stack: list[bool] = []  # je #if: aktuell im DEBUG-Zweig?
@@ -360,7 +389,8 @@ def write_snapshot(path: Path, cur: dict) -> None:
 # ---------------------------------------------------------------- Main
 
 CHECKS = [check_direct_save, check_model_writes, check_engine_in_view, check_qa_hooks,
-          check_a11y_ids, check_test_containers, check_no_dependencies, check_design_system]
+          check_a11y_ids, check_test_containers, check_no_dependencies, check_design_system,
+          check_ignored_save]
 
 
 def run(root: Path, update_snapshot: bool = False) -> list[Finding]:
