@@ -66,8 +66,9 @@ struct SettingsView: View {
 
     private func deleteEverything() {
         do {
-            for model in FuellhornSchema.models { try context.delete(model: model) }
-            try context.save()
+            // Eigener Fehlerdialog statt FHErrorCenter, daher direkt – Rollback siehe catch.
+            for model in FuellhornSchema.models { try context.delete(model: model) } // lint:allow model-write
+            try context.save() // lint:allow direct-save
         } catch {
             fhStoreLog.error("Alle Daten löschen fehlgeschlagen: \(error, privacy: .public)")
             context.rollback()

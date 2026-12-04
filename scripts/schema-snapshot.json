@@ -1,0 +1,48 @@
+{
+  "models": {
+    "InventoryEntry": {
+      "amount": "Double",
+      "bestBefore": "Date?",
+      "createdAt": "Date",
+      "isDemoData": "Bool?",
+      "item": "Item?",
+      "unit": "String",
+      "updatedAt": "Date",
+      "zone": "Zone"
+    },
+    "Item": {
+      "aliases": "[String]",
+      "createdAt": "Date",
+      "defaultUnit": "String",
+      "isMuted": "Bool",
+      "isStaple": "Bool",
+      "name": "@Attribute(.unique) String",
+      "preferredZone": "Zone",
+      "systemSymbol": "String",
+      "updatedAt": "Date"
+    },
+    "PurchaseRecord": {
+      "amount": "Double",
+      "date": "Date",
+      "isDemoData": "Bool?",
+      "item": "Item?",
+      "unit": "String",
+      "zone": "Zone"
+    },
+    "ShoppingEntry": {
+      "addedAt": "Date",
+      "amount": "Double",
+      "isBought": "Bool",
+      "isDemoData": "Bool?",
+      "item": "Item?",
+      "unit": "String"
+    }
+  },
+  "version": 1,
+  "zone": [
+    "fridge",
+    "freezer",
+    "pantry",
+    "household"
+  ]
+}

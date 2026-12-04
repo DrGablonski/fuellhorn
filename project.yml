@@ -1,6 +1,4 @@
-# Erzeugt das finale Füllhorn.xcodeproj (wird NACH der Integration vom Grundgerüst-Team ausgeführt:
-#   xcodegen generate
-# während der parallelen Entwicklung NICHT ausführen.)
+# Einzige Quelle des Xcode-Projekts: `xcodegen generate` erzeugt Fuellhorn.xcodeproj (nicht im Git).
 name: Fuellhorn
 options:
   bundleIdPrefix: de.gho

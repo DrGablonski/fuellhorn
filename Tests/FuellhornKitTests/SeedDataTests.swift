@@ -4,30 +4,7 @@ import SwiftData
 
 /// Tests für Startdaten und Demodaten.
 @MainActor
-final class SeedDataTests: XCTestCase {
-
-    private var containers: [ModelContainer] = []
-    private var storeURLs: [URL] = []
-
-    override func tearDown() {
-        containers.removeAll()
-        for url in storeURLs { try? FileManager.default.removeItem(at: url) }
-        storeURLs.removeAll()
-        super.tearDown()
-    }
-
-    /// Eigener temporärer Store pro Test. Wichtig: Der ModelContainer muss in
-    /// `containers` festgehalten werden – gibt man ihn frei, crasht SwiftData
-    /// beim nächsten Zugriff auf den Context (EXC_BREAKPOINT).
-    private func makeContext() -> ModelContext {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("fh-tests-\(UUID().uuidString).sqlite")
-        storeURLs.append(url)
-        let config = ModelConfiguration(url: url)
-        let container = try! ModelContainer(for: Schema(FuellhornSchema.models), configurations: config)
-        containers.append(container)
-        return container.mainContext
-    }
+final class SeedDataTests: StoreTestCase {
 
     func testSeedIfNeededCreatesCatalogAndIsIdempotent() {
         let context = makeContext()
