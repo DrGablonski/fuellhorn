@@ -47,6 +47,7 @@ targets:
     scheme:
       testTargets:
         - FuellhornTests
+        - FuellhornUITests
   FuellhornTests:
     type: bundle.unit-test
     platform: iOS
@@ -55,3 +56,14 @@ targets:
     dependencies:
       - target: Fuellhorn
       - target: FuellhornKit
+  # End-to-End-UI-Tests (XCUITest) – laufen nur im iOS-Simulator (lokal in Xcode bzw. CI-Workflow „E2E“).
+  FuellhornUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/FuellhornUITests
+    dependencies:
+      - target: Fuellhorn
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
