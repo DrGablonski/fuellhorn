@@ -1,0 +1,106 @@
+# End-to-End-UI-Tests (XCUITest, Tests/FuellhornUITests) im iOS-Simulator.
+# Simulator wird dynamisch gewählt (neueste iOS-Runtime, normales iPhone) – siehe scripts/pick-simulator.py.
+# Ergebnis unter „Artifacts“: Result-Bundle (in Xcode öffnen) und exportierte Screenshots.
+name: E2E-Tests
+
+on:
+  push:
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui-tests:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode-Projekt erzeugen
+        run: |
+          curl -fsSL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip
+          unzip -q xcodegen.zip
+          chmod +x xcodegen/bin/xcodegen
+          xcodegen/bin/xcodegen generate
+          xcodebuild -version
+
+      - name: Simulator wählen und starten
+        id: sim
+        timeout-minutes: 10
+        run: |
+          udid=$(scripts/pick-simulator.py)
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl boot "$udid" || true
+          xcrun simctl bootstatus "$udid" -b
+          # Tastatur-Einführung („Zum Schreiben streichen“) würde typeText blockieren.
+          xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowGestureKeyboardIntroduction -bool true
+
+      - name: Für Tests bauen
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project Fuellhorn.xcodeproj \
+            -scheme Fuellhorn \
+            -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
+            DEVELOPMENT_TEAM="" \
+            CODE_SIGN_IDENTITY="-" \
+            > build-for-testing.log 2>&1
+          grep -E '^\*\*' build-for-testing.log || true
+
+      - name: UI-Tests ausführen
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project Fuellhorn.xcodeproj \
+            -scheme Fuellhorn \
+            -configuration Debug \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
+            -only-testing:FuellhornUITests \
+            -resultBundlePath E2E.xcresult \
+            2>&1 | tee e2e.log | grep -E "Test (Case|Suite)|error:|\*\*" || true
+          grep -q '\*\* TEST EXECUTE SUCCEEDED \*\*' e2e.log
+
+      - name: Build-Log bei Fehler
+        if: failure()
+        run: |
+          for log in build-for-testing.log e2e.log; do
+            test -f "$log" || continue
+            echo "=== $log ==="
+            grep -E 'error:|failed|Failing' "$log" | sort -u | head -60
+            echo '--- Ende ---'
+            tail -40 "$log"
+          done
+
+      - name: Screenshots exportieren
+        if: always()
+        run: |
+          test -d E2E.xcresult || exit 0
+          mkdir -p e2e-screenshots
+          xcrun xcresulttool export attachments --path E2E.xcresult --output-path e2e-screenshots || true
+          ls e2e-screenshots | head -50
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: E2E-Screenshots-und-Log
+          path: |
+            e2e-screenshots
+            e2e.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: E2E-Result-Bundle
+          path: E2E.xcresult
+          if-no-files-found: ignore
+          retention-days: 14

@@ -21,6 +21,13 @@ Keine externen Abhängigkeiten.
 - Tests: `swift test` (läuft auf macOS, 69 logikbasierte Tests) – die CI
   führt es vor dem iOS-Build aus. Xcode-Projekt-Erzeugung in der CI ist auf
   XcodeGen 2.42.0 gepinnt.
+- E2E-UI-Tests: `Tests/FuellhornUITests` (XCUITest, Target `FuellhornUITests`
+  nur in `project.yml`, **nicht** im SwiftPM-Paket). CI-Workflow
+  `.github/workflows/e2e.yml` im iOS-Simulator; lokaler Compile-Check unter
+  Linux per `scripts/xtool-check.sh`. Details im README unter „Tests“.
+  Neue UI-Elemente, die ein Test anfasst, bekommen einen stabilen
+  `accessibilityIdentifier` (`bereich.element[.Name]`, z. B. `inventory.add`,
+  `shoppingList.toggle.Milch`) – Labels/Texte dürfen sich dann frei ändern.
 - iOS-Typcheck ohne Xcode-Öffnen:
   ```bash
   xcrun -sdk iphonesimulator swiftc -typecheck -swift-version 5 \
@@ -98,8 +105,10 @@ nächsten Context-Zugriff mit `EXC_BREAKPOINT`. Alle Testklassen machen das
   `ModelContext.didSave`-Notification neu berechnen
   (Muster: `SuggestionsView`, `StatsView`).
 - **QA-Hooks** (Launch-Arguments `-fhRunDemo`, `-fhStartTab`,
-  `-fhOnboardPage`) sind hinter `#if DEBUG` versteckt; das Release-/
-  TestFlight-Binary kennt sie nicht.
+  `-fhOnboardPage`, `-fhUITest`) sind hinter `#if DEBUG` versteckt; das
+  Release-/TestFlight-Binary kennt sie nicht. `-fhUITest YES`
+  (`Shell/UITestSupport.swift`) liefert in `makeContainer()` einen
+  In-Memory-Container und löscht vorher die gespeicherten UserDefaults der App.
 - **Schema versionieren** (`Models/Models.swift`): `FuellhornSchemaV1`
   (Version 1.0.0) + `FuellhornMigrationPlan`; `FuellhornSchema` zeigt auf V1.
   Regeln für künftige Änderungen – bei Verstoß gehen Nutzerdaten verloren:
@@ -149,4 +158,4 @@ nächsten Context-Zugriff mit `EXC_BREAKPOINT`. Alle Testklassen machen das
 | Features | `Sources/FuellhornKit/Features/` | Inventory, ShoppingList, Suggestions, Stats, Settings, More, Onboarding |
 | Shell | `Sources/FuellhornKit/Shell/` | `FuellhornStore` (Container-Fabrik), `RootView`, `MainTabView` |
 | App-Entry | `Sources/FuellhornApp/` | `@main`-App, nur Weiterleitung ans Kit |
-| Tests | `Tests/FuellhornKitTests/` | 26 Unit-Tests (Engine, Statistik, Seed-/Demodaten) |
+| Tests | `Tests/FuellhornKitTests/`, `Tests/FuellhornUITests/` | Unit-Tests (Engine, Statistik, Store, Seed-/Demodaten) und E2E-UI-Tests (XCUITest) |
