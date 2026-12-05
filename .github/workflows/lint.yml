@@ -5,6 +5,15 @@ on:
   push:
   workflow_dispatch:
 
+# Neuerer Push ersetzt einen laufenden Alt-Lauf desselben Zweigs.
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+
+# Der Job braucht nur Lesezugriff aufs Repository.
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
