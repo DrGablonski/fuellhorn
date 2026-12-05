@@ -28,36 +28,30 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Xcode-Projekt erzeugen
+        id: setup
         run: |
           curl -fsSL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.42.0/xcodegen.zip
           unzip -q xcodegen.zip
           chmod +x xcodegen/bin/xcodegen
           xcodegen/bin/xcodegen generate
-          xcodebuild -version
+          ver=$(xcodebuild -version)
+          echo "$ver"
+          # Xcode-Version in den Cache-Schlüssel: ein per Runner-Image aktualisiertes
+          # Xcode darf keinen Build eines Vorgängers als „exakt passend" ausgeben.
+          echo "xcode=$(echo "$ver" | head -1 | awk '{print $2}')" >> "$GITHUB_OUTPUT"
 
       - name: DerivedData-Cache wiederherstellen
         id: cache
-        # xcodebuild baut dann nur die geänderten Quellen neu statt der ganzen App.
-        # Schlüssel über alle Eingaben des Builds; bei Änderung greift restore-keys auf
-        # den letzten Build zurück (inkrementell weitergebaut).
+        # Vollständiger Bau der App + Tests. Bei exaktem Treffer (eingaben + Xcode
+        # identisch) entfällt der Bau komplett – der Testschritt nutzt den Cache direkt.
+        # Bei Änderung greift restore-keys auf den letzten Build zurück und xcodebuild
+        # baut nur die geänderten Quellen neu (inkrementell weitergebaut).
         uses: actions/cache/restore@v4
         with:
           path: build
-          key: e2e-deriveddata-${{ hashFiles('Sources/**', 'Tests/**', 'Resources/**', 'project.yml', 'Package.swift', '.github/workflows/e2e.yml') }}
+          key: e2e-deriveddata-${{ steps.setup.outputs.xcode }}-${{ hashFiles('Sources/**', 'Tests/**', 'Resources/**', 'project.yml', 'Package.swift', '.github/workflows/e2e.yml') }}
           restore-keys: |
             e2e-deriveddata-
-
-      - name: Quell-Stempel zurücksetzen (bei exaktem Cache-Treffer)
-        # Der Checkout stempelt alle Dateien mit "jetzt" – für xcodebuild würden dann
-        # alle Quellen neuer als die gecachten Build-Produkte wirken und fast alles
-        # würde neu kompiliert. Bei exaktem Key-Treffer sind die kompilierten Eingaben
-        # (Sources, Tests, Resources, project.yml, Package.swift – genau die Dateien,
-        # die der Key hasht, plus das von XcodeGen erzeugte .xcodeproj) identisch mit
-        # dem gecachten Build: alten Stempel setzen, dann prüft xcodebuild "alles
-        # aktuell" und der Bau wird zum No-op. Bei Teiltreffer/Ausfall bleibt der
-        # Stempel unverändert – dann baut xcodebuild wie bisher neu.
-        if: steps.cache.outputs.cache-hit == 'true'
-        run: find . -path ./build -prune -o -path ./.git -prune -o -exec touch -t 202101010000 {} +
 
       - name: Simulator wählen und im Hintergrund starten
         id: sim
@@ -80,6 +74,13 @@ jobs:
           ' > sim-boot.log 2>&1 &
 
       - name: Für Tests bauen
+        # Entfällt bei exaktem Cache-Treffer: der Key hasht genau die kompilierten
+        # Eingaben (plus Xcode-Version) – die gecachten Produkte passen also exakt zu
+        # den aktuellen Quellen und „test-without-building" im Testschritt verwendet
+        # sie direkt. (Ein Stempel-Trick allein reichte nicht: xcodebuild baute trotz
+        # 2021-Stempel der Quellen fast alles neu – gemessen ~5,5 min statt eines
+        # No-op.) Bei Teiltreffer/Ausfall baut xcodebuild wie bisher (inkrementell) neu.
+        if: steps.cache.outputs.cache-hit != 'true'
         timeout-minutes: 20
         run: |
           set -o pipefail
