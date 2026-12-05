@@ -74,13 +74,10 @@ jobs:
           ' > sim-boot.log 2>&1 &
 
       - name: Für Tests bauen
-        # Entfällt bei exaktem Cache-Treffer: der Key hasht genau die kompilierten
-        # Eingaben (plus Xcode-Version) – die gecachten Produkte passen also exakt zu
-        # den aktuellen Quellen und „test-without-building" im Testschritt verwendet
-        # sie direkt. (Ein Stempel-Trick allein reichte nicht: xcodebuild baute trotz
-        # 2021-Stempel der Quellen fast alles neu – gemessen ~5,5 min statt eines
-        # No-op.) Bei Teiltreffer/Ausfall baut xcodebuild wie bisher (inkrementell) neu.
-        if: steps.cache.outputs.cache-hit != 'true'
+        # Läuft bewusst auch bei exaktem Cache-Treffer: der Bau überlappt mit dem
+        # Simulator-Boot und wärmt den Simulator mit auf – ohne ihn standen die Tests
+        # auf einem kalten Simulator und dauerten messbar länger (~8 min statt ~5 min).
+        # Der Cache hält den Bau selbst kurz (~3 min statt ~7 min von vorn).
         timeout-minutes: 20
         run: |
           set -o pipefail

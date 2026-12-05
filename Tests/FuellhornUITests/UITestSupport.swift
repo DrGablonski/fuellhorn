@@ -8,7 +8,11 @@ import XCTest
 /// nie mit festen Pausen – das hält die Tests im CI-Simulator stabil.
 class FuellhornUITestCase: XCTestCase {
     /// Standard-Wartezeit; der CI-Simulator ist beim ersten Start oft langsam.
-    let timeout: TimeInterval = 15
+    /// Bewusst großzügig (30 s): im Erfolgspfad kostet eine höhere Grenze nichts –
+    /// gewartet wird nur, bis das Element erscheint – während in langsamen Läufen
+    /// mehrere Wartezeiten fast bis zur Grenze brennen und eine davon (Label-Wechsel
+    /// nach dem Entfernen der Demodaten) sonst mal zu knapp wird.
+    let timeout: TimeInterval = 30
 
     override func setUpWithError() throws {
         continueAfterFailure = false
