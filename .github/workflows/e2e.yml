@@ -5,11 +5,20 @@ name: E2E-Tests
 
 on:
   push:
+    # Reine Doku-Änderungen ändern nichts an der App: macOS-Minuten sparen.
+    # Der Lint-Workflow (Linux) prüft einen solchen Push weiterhin.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
 
 concurrency:
   group: e2e-${{ github.ref }}
   cancel-in-progress: true
+
+# Der Job braucht nur Lesezugriff aufs Repository.
+permissions:
+  contents: read
 
 jobs:
   ui-tests:
@@ -26,17 +35,36 @@ jobs:
           xcodegen/bin/xcodegen generate
           xcodebuild -version
 
-      - name: Simulator wählen und starten
+      - name: DerivedData-Cache
+        # xcodebuild baut dann nur die geänderten Quellen neu statt der ganzen App.
+        # Schlüssel über alle Eingaben des Builds; bei Änderung greift restore-keys auf
+        # den letzten Build zurück (inkrementell weitergebaut).
+        uses: actions/cache@v4
+        with:
+          path: build
+          key: e2e-deriveddata-${{ hashFiles('Sources/**', 'Tests/**', 'Resources/**', 'project.yml', 'Package.swift', '.github/workflows/e2e.yml') }}
+          restore-keys: |
+            e2e-deriveddata-
+
+      - name: Simulator wählen und im Hintergrund starten
         id: sim
-        timeout-minutes: 10
         run: |
           udid=$(scripts/pick-simulator.py)
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
           xcrun simctl boot "$udid" || true
-          xcrun simctl bootstatus "$udid" -b
-          # Tastatur-Einführung („Zum Schreiben streichen“) würde typeText blockieren.
-          xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
-          xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowGestureKeyboardIntroduction -bool true
+          # Boot + Tastatur-Einstellungen laufen im Hintergrund parallel zum Bau mit;
+          # der Schritt „Simulator-Boot abwarten“ holt das Ergebnis vor den Tests ein.
+          export udid
+          nohup bash -c '
+            xcrun simctl bootstatus "$udid" -b
+            rc=$?
+            if [ $rc -eq 0 ]; then
+              # Tastatur-Einführung („Zum Schreiben streichen“) würde typeText blockieren.
+              xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true || rc=$?
+              xcrun simctl spawn "$udid" defaults write com.apple.keyboard.preferences DidShowGestureKeyboardIntroduction -bool true || rc=$?
+            fi
+            echo "$rc" > sim-bootstatus.rc
+          ' > sim-boot.log 2>&1 &
 
       - name: Für Tests bauen
         timeout-minutes: 20
@@ -52,6 +80,22 @@ jobs:
             CODE_SIGN_IDENTITY="-" \
             > build-for-testing.log 2>&1
           grep -E '^\*\*' build-for-testing.log || true
+
+      - name: Simulator-Boot abwarten
+        timeout-minutes: 10
+        run: |
+          # Der parallel zum Bau gestartete Boot muss vor den Tests abgeschlossen sein.
+          # (96 × 5 s = 8 min Warte-Obergrenze; ein normaler Boot dauert ~3 min.)
+          for _ in $(seq 1 96); do
+            [ -f sim-bootstatus.rc ] && break
+            sleep 5
+          done
+          cat sim-boot.log
+          rc="$(cat sim-bootstatus.rc 2>/dev/null || echo 1)"
+          if [ "$rc" != 0 ]; then
+            echo "Simulator-Boot/Tastatur-Einstellungen fehlgeschlagen (Code $rc)."
+            exit "$rc"
+          fi
 
       - name: UI-Tests ausführen
         timeout-minutes: 20
@@ -71,7 +115,7 @@ jobs:
       - name: Build-Log bei Fehler
         if: failure()
         run: |
-          for log in build-for-testing.log e2e.log; do
+          for log in build-for-testing.log e2e.log sim-boot.log; do
             test -f "$log" || continue
             echo "=== $log ==="
             grep -E 'error:|failed|Failing' "$log" | sort -u | head -60

@@ -5,11 +5,20 @@ name: iOS-Build
 
 on:
   push:
+    # Reine Doku-Änderungen erzeugen kein neues App-Verhalten: die macOS-Minuten
+    # spart dieser Workflow, der Lint-Workflow (Linux) prüft den Push trotzdem.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
 
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
+
+# Der Job braucht nur Lesezugriff aufs Repository.
+permissions:
+  contents: read
 
 jobs:
   build:
