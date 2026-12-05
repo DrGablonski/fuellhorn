@@ -35,11 +35,12 @@ jobs:
           xcodegen/bin/xcodegen generate
           xcodebuild -version
 
-      - name: DerivedData-Cache
+      - name: DerivedData-Cache wiederherstellen
+        id: cache
         # xcodebuild baut dann nur die geänderten Quellen neu statt der ganzen App.
         # Schlüssel über alle Eingaben des Builds; bei Änderung greift restore-keys auf
         # den letzten Build zurück (inkrementell weitergebaut).
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: build
           key: e2e-deriveddata-${{ hashFiles('Sources/**', 'Tests/**', 'Resources/**', 'project.yml', 'Package.swift', '.github/workflows/e2e.yml') }}
@@ -111,6 +112,16 @@ jobs:
             -resultBundlePath E2E.xcresult \
             2>&1 | tee e2e.log | grep -E "Test (Case|Suite)|error:|\*\*" || true
           grep -q '\*\* TEST EXECUTE SUCCEEDED \*\*' e2e.log
+
+      - name: DerivedData-Cache speichern
+        # Eigener Schritt statt des Post-Schritts von actions/cache: der läuft nur bei
+        # success() – bei fehlgeschlagenen (flaky) Tests wäre der Cache sonst nie gefüllt.
+        # Ein fehlgeschlagener Testlauf lässt einen verwertbaren Build zurück.
+        if: always() && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
       - name: Build-Log bei Fehler
         if: failure()
