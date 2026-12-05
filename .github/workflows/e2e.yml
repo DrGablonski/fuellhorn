@@ -47,6 +47,18 @@ jobs:
           restore-keys: |
             e2e-deriveddata-
 
+      - name: Quell-Stempel zurücksetzen (bei exaktem Cache-Treffer)
+        # Der Checkout stempelt alle Dateien mit "jetzt" – für xcodebuild würden dann
+        # alle Quellen neuer als die gecachten Build-Produkte wirken und fast alles
+        # würde neu kompiliert. Bei exaktem Key-Treffer sind die kompilierten Eingaben
+        # (Sources, Tests, Resources, project.yml, Package.swift – genau die Dateien,
+        # die der Key hasht, plus das von XcodeGen erzeugte .xcodeproj) identisch mit
+        # dem gecachten Build: alten Stempel setzen, dann prüft xcodebuild "alles
+        # aktuell" und der Bau wird zum No-op. Bei Teiltreffer/Ausfall bleibt der
+        # Stempel unverändert – dann baut xcodebuild wie bisher neu.
+        if: steps.cache.outputs.cache-hit == 'true'
+        run: find . -path ./build -prune -o -path ./.git -prune -o -exec touch -t 202101010000 {} +
+
       - name: Simulator wählen und im Hintergrund starten
         id: sim
         run: |
