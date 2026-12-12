@@ -11,7 +11,6 @@ struct InventoryView: View {
     /// nil = „Alle Zonen“
     @State private var selectedZone: Zone?
     @State private var search = ""
-    @State private var showQuickAdd = false
     /// Eintrag, dessen Bearbeitungsblatt offen ist – EIN Blatt für die ganze Liste.
     @State private var editingEntry: InventoryEntry?
 
@@ -19,20 +18,16 @@ struct InventoryView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 InvZoneFilterBar(selected: $selectedZone, visible: zoneManager.visibleZones)
-                headerLine
-                content
+                let shown = filteredEntries
+                if !shown.isEmpty { headerLine(shown) }
+                content(shown)
             }
             .navigationTitle("Vorrat")
-            .overlay(alignment: .bottomTrailing) {
-                FabButton(accessibilityLabel: "Etwas in den Vorrat legen") {
-                    showQuickAdd = true
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                ItemInputBar(destination: .inventory(zone: selectedZone)) { zone in
+                    search = ""
+                    if selectedZone != nil { selectedZone = zone }
                 }
-                .accessibilityIdentifier("inventory.add")
-                .padding(.horizontal, FH.pad)
-                .padding(.bottom, FH.fabBottomPad)
-            }
-            .sheet(isPresented: $showQuickAdd) {
-                QuickAddItemSheet(destination: .inventory(zone: selectedZone))
             }
             .sheet(item: $editingEntry) { entry in
                 InvEntryEditSheet(entry: entry)
@@ -48,34 +43,22 @@ struct InventoryView: View {
 
     // MARK: - Inhalt
 
-    @ViewBuilder private var content: some View {
-        let shown = filteredEntries
+    @ViewBuilder private func content(_ shown: [InventoryEntry]) -> some View {
         if shown.isEmpty {
-            List {
-                Section {
-                    if search.isEmpty {
-                        EmptyStateView(
-                            symbol: "archivebox",
-                            title: "Noch nichts im Vorrat",
-                            subtitle: "Milch, Klopapier, Obst – was du zu Hause hast, kommt hier hin.",
-                            actionTitle: "Etwas einräumen"
-                        ) { showQuickAdd = true }
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                    } else {
-                        EmptyStateView(
-                            symbol: "magnifyingglass",
-                            title: "Nichts gefunden",
-                            subtitle: "Für „\(search)“ gibt es keinen Treffer im Vorrat.",
-                            actionTitle: "Trotzdem etwas einräumen"
-                        ) { showQuickAdd = true }
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                    }
-                }
+            if !search.isEmpty {
+                EmptyStateView(
+                    symbol: "magnifyingglass",
+                    title: "Nichts gefunden",
+                    subtitle: "Für „\(search)“ gibt es hier keinen Treffer.",
+                    actionTitle: "Suche löschen"
+                ) { search = "" }
+            } else {
+                EmptyStateView(
+                    symbol: selectedZone?.symbol ?? "archivebox",
+                    title: selectedZone == nil ? "Noch nichts im Vorrat" : "Hier ist noch nichts",
+                    subtitle: "Tippe unten ein, was du zu Hause hast."
+                )
             }
-            .fhInsetStyle()
-            .fhBottomScrollInset(FH.fabScrollClearance + FH.pad)
         } else {
             List {
                 ForEach(zoneGroups(in: shown)) { group in
@@ -83,8 +66,8 @@ struct InventoryView: View {
                         ForEach(group.entries) { entry in
                             InvEntryRow(
                                 entry: entry,
-                                onIncrease: { change(entry, by: +1) },
-                                onDecrease: { change(entry, by: -1) },
+                                onIncrease: { change(entry, increasing: true) },
+                                onDecrease: { change(entry, increasing: false) },
                                 onEdit: { editingEntry = entry }
                             )
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -110,30 +93,29 @@ struct InventoryView: View {
             }
             .fhInsetStyle()
             .animation(FH.anim, value: shown.map(\.persistentModelID))
-            .fhBottomScrollInset(FH.fabScrollClearance + FH.pad)
+            .scrollDismissesKeyboard(.interactively)
         }
     }
 
     /// Kopfzeile: „12 Artikel · 3 laufen bald ab“
-    private var headerLine: some View {
-        let all = filteredEntries
+    private func headerLine(_ all: [InventoryEntry]) -> some View {
         let soon = all.filter { entry in
             guard let best = entry.bestBefore else { return false }
             let d = FHDate.daysUntil(best)
             return d >= 0 && d <= 3
         }.count
         return HStack {
-            Text("\(all.count) \(all.count == 1 ? "Artikel" : "Artikel")")
-                .foregroundStyle(.secondary)
+            Text("\(all.count) Artikel")
+                .font(.headline)
+            Spacer()
             if soon > 0 {
-                Text("· \(soon) \(soon == 1 ? "läuft" : "laufen") bald ab")
+                Text("\(soon) \(soon == 1 ? "läuft" : "laufen") bald ab")
                     .foregroundStyle(FH.warning)
             }
-            Spacer()
         }
         .font(.subheadline)
         .padding(.horizontal, FH.pad)
-        .padding(.vertical, 6)
+        .padding(.vertical, FH.padSM)
     }
 
     // MARK: - Filterung
@@ -180,10 +162,13 @@ struct InventoryView: View {
     /// oder Demo-Einträgen einen neuen Eintrag anlegen würde).
     /// Alle Werte werden vor dem Schreiben gelesen – nach einem Löschen fasst
     /// diese Funktion das Objekt nicht mehr an.
-    private func change(_ entry: InventoryEntry, by direction: Double) {
+    private func change(_ entry: InventoryEntry, increasing: Bool) {
         guard entry.fhIsAlive else { return }
         let step = UnitPresets.step(for: entry.unit)
-        let newAmount = ((entry.amount + direction * step) * 1000).rounded() / 1000
+        let next = UnitPresets.stepped(entry.amount, step: step, increasing: increasing)
+        let limit = UnitPresets.upperBound(for: entry.unit)
+        guard !increasing || entry.amount < limit else { return }
+        let newAmount = increasing ? min(next, limit) : next
         withAnimation(FH.anim) {
             Stock.setAmount(entry, amount: newAmount, context: context)
         }
@@ -215,14 +200,18 @@ private struct InvZoneFilterBar: View {
         return Button {
             selected = zone
         } label: {
-            Label(title, systemImage: symbol)
+            Label(title, systemImage: isSelected ? "checkmark" : symbol)
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-                .background(isSelected ? color : color.opacity(0.12), in: Capsule())
-                .foregroundStyle(isSelected ? .white : color)
+                .foregroundStyle(.primary)
+                .background(isSelected ? color.opacity(0.22) : Color.secondary.opacity(0.09), in: Capsule())
+                .overlay { if isSelected { Capsule().strokeBorder(color, lineWidth: 1.5) } }
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.fhPressable)
+        .accessibilityIdentifier("inventory.filter.\(zone?.rawValue ?? "all")")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -238,7 +227,9 @@ private struct InvEntryRow: View {
     let expiryColor: Color
     let symbol: String
     let zone: Zone
-    let stepText: String
+    let canIncrease: Bool
+    let isLastPortion: Bool
+    @State private var confirmRemoval = false
     let onIncrease: () -> Void
     let onDecrease: () -> Void
     let onEdit: () -> Void
@@ -255,7 +246,9 @@ private struct InvEntryRow: View {
         expiryColor = InvEntryRow.color(forBestBefore: entry.bestBefore)
         symbol = entry.item?.systemSymbol ?? "cart"
         zone = entry.zone
-        stepText = "\(FHAmount.string(UnitPresets.step(for: entry.unit))) \(entry.unit)"
+        let step = UnitPresets.step(for: entry.unit)
+        isLastPortion = entry.amount <= step
+        canIncrease = entry.amount < UnitPresets.upperBound(for: entry.unit)
         self.onIncrease = onIncrease
         self.onDecrease = onDecrease
         self.onEdit = onEdit
@@ -300,27 +293,35 @@ private struct InvEntryRow: View {
             .accessibilityHint("Öffnet die Bearbeitung")
             .accessibilityIdentifier("inventory.row.\(name)")
 
-            VStack(spacing: 4) {
+            VStack(spacing: 0) {
                 Button(action: onIncrease) {
                     Image(systemName: "plus.circle")
                         .font(.system(size: 26))
-                        .frame(width: 34, height: 34)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.fhPressable)
                 .foregroundStyle(FH.accent)
-                .accessibilityLabel("\(stepText) mehr von \(name)")
+                .disabled(!canIncrease)
+                .opacity(canIncrease ? 1 : 0.35)
+                .accessibilityLabel("Mehr von \(name)")
                 .accessibilityIdentifier("inventory.increase.\(name)")
 
-                Button(action: onDecrease) {
+                Button {
+                    if isLastPortion { confirmRemoval = true } else { onDecrease() }
+                } label: {
                     Image(systemName: "minus.circle")
                         .font(.system(size: 26))
-                        .frame(width: 34, height: 34)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.fhPressable)
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("\(stepText) weniger von \(name)")
+                .accessibilityLabel(isLastPortion ? "\(name) aufgebraucht" : "Weniger von \(name)")
+                .alert("\(name) aufgebraucht?", isPresented: $confirmRemoval) {
+                    Button("Aus dem Vorrat entfernen", role: .destructive, action: onDecrease)
+                    Button("Abbrechen", role: .cancel) {}
+                }
                 .accessibilityIdentifier("inventory.decrease.\(name)")
             }
         }

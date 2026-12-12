@@ -4,25 +4,17 @@ import SwiftData
 /// Kauf-Statistik: zeigt, wie oft und in welchen Abständen etwas gekauft wird.
 struct StatsView: View {
     @Environment(\.modelContext) private var context
-    /// Engine-Ergebnis wird gecacht: berechnet wird nur beim Ansichtsaufbau und
-    /// nach Datenspeichern – nicht bei jedem Re-Render des body.
+    @Environment(\.scenePhase) private var scenePhase
     @State private var stats: [ItemStat] = []
 
     var body: some View {
         Group {
             if stats.isEmpty {
-                List {
-                    Section {
-                        EmptyStateView(
-                            symbol: "cart",
-                            title: "Noch keine Käufe erfasst",
-                            subtitle: "Wenn du Gekauftes ins Lager legst, wächst diese Liste von allein."
-                        )
-                        .listRowSeparator(.hidden)
-                        .listRowBackground(Color.clear)
-                    }
-                }
-                .fhInsetStyle()
+                EmptyStateView(
+                    symbol: "cart",
+                    title: "Keine aktuellen Käufe",
+                    subtitle: "Hier siehst du die Artikel, die du in den letzten 240 Tagen in den Vorrat gelegt hast."
+                )
             } else {
                 List(stats) { stat in
                     StatRow(stat: stat)
@@ -33,6 +25,10 @@ struct StatsView: View {
         .navigationTitle("Kauf-Statistik")
         .fhTitleMode(.inline)
         .task { recompute() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in recompute() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { recompute() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { _ in recompute() }
     }
 
@@ -85,6 +81,6 @@ private struct StatRow: View {
     private var intervalText: String {
         guard let days = stat.avgIntervalDays else { return "–" }
         let rounded = max(1, Int(days.rounded()))
-        return "etwa alle \(rounded) \(rounded == 1 ? "Tag" : "Tage")"
+        return rounded == 1 ? "etwa täglich" : "etwa alle \(rounded) Tage"
     }
 }

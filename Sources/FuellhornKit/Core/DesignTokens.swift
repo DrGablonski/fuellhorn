@@ -27,15 +27,6 @@ enum FH {
     static let padXS: CGFloat = 4
     static let cardRadius: CGFloat = 14
 
-    /// Freiraum unter dem FAB. Der Inhalt endet im Layout bereits oberhalb der
-    /// (in iOS 26 schwebenden) Tab-Leiste – der Knopf braucht deshalb nur einen
-    /// kleinen Abstand, damit er direkt über der Leiste sitzt.
-    static let fabBottomPad: CGFloat = 12
-    /// Durchmesser des schwebenden Hinzufügen-Knopfs.
-    static let fabSize: CGFloat = 56
-    /// Freiraum am Listenende, damit die letzte Zeile nicht unter dem FAB verschwindet.
-    static var fabScrollClearance: CGFloat { fabSize + fabBottomPad + padSM }
-
     /// Sanfte Hintergrundfläche für Karten/Zeilen.
     static let cardBackground = Color.fhCardBackground
 

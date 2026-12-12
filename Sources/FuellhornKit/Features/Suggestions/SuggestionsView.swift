@@ -17,18 +17,11 @@ struct SuggestionsView: View {
             let total = groups.reduce(0) { $0 + $1.value.count }
             Group {
                 if total == 0 {
-                    List {
-                        Section {
-                            EmptyStateView(
-                                symbol: "lightbulb",
-                                title: "Nichts vergessen!",
-                                subtitle: "Die App meldet sich, wenn etwas knapp wird oder abläuft."
-                            )
-                            .listRowSeparator(.hidden)
-                            .listRowBackground(Color.clear)
-                        }
-                    }
-                    .fhInsetStyle()
+                    EmptyStateView(
+                        symbol: "lightbulb",
+                        title: "Nichts vergessen!",
+                        subtitle: "Hier siehst du, was bald knapp wird oder abläuft."
+                    )
                 } else {
                     List {
                         Section {

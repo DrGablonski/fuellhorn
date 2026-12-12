@@ -26,6 +26,13 @@ final class FormattingTests: XCTestCase {
         XCTAssertEqual(FHAmount.string(0.333), "0,33")
     }
 
+    func testSteppingSnapsIntermediateAmountsInBothDirections() {
+        XCTAssertEqual(UnitPresets.stepped(75, step: 50, increasing: false), 50)
+        XCTAssertEqual(UnitPresets.stepped(75, step: 50, increasing: true), 100)
+        XCTAssertEqual(UnitPresets.stepped(0.5, step: 0.5, increasing: false), 0)
+        XCTAssertEqual(UnitPresets.stepped(0.5, step: 0.5, increasing: true), 1)
+    }
+
     func testUnitPresetsContainBecherAndSteps() {
         XCTAssertTrue(UnitPresets.all.contains("Becher"))
         XCTAssertEqual(UnitPresets.step(for: "g"), 50)

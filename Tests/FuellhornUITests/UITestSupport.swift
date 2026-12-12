@@ -51,8 +51,12 @@ class FuellhornUITestCase: XCTestCase {
         let button = tab(name, in: app)
         XCTAssertTrue(button.waitForExistence(timeout: timeout), "Tab „\(name)“ fehlt")
         button.tap()
+        let bar = app.navigationBars[title]
+        // Direkt nach dem Schließen eines Vollbilds (z. B. Begrüßung) verschluckt
+        // die Tab-Leiste gelegentlich den ersten Tipp – dann einmal nachtippen.
+        if !bar.waitForExistence(timeout: 5) { button.tap() }
         XCTAssertTrue(
-            app.navigationBars[title].waitForExistence(timeout: timeout),
+            bar.waitForExistence(timeout: timeout),
             "Titel „\(title)“ nach Tab „\(name)“ nicht sichtbar"
         )
     }

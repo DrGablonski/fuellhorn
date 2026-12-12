@@ -15,7 +15,7 @@ final class NavigationUITests: FuellhornUITestCase {
 
         tap(app.buttons["more.stats"], "„Kauf-Statistik“")
         XCTAssertTrue(app.navigationBars["Kauf-Statistik"].waitForExistence(timeout: timeout))
-        XCTAssertTrue(app.staticTexts["Noch keine Käufe erfasst"].waitForExistence(timeout: timeout))
+        XCTAssertTrue(app.staticTexts["Keine aktuellen Käufe"].waitForExistence(timeout: timeout))
         app.navigationBars["Kauf-Statistik"].buttons.firstMatch.tap()
 
         tap(app.buttons["more.settings"], "„Einstellungen“")

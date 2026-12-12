@@ -17,6 +17,12 @@ enum UnitPresets {
         }
     }
 
+    /// Zeile und Formular springen zum nächsten Vielfachen, auch bei importierten Zwischenwerten.
+    static func stepped(_ amount: Double, step: Double, increasing: Bool) -> Double {
+        let multiple = increasing ? floor(amount / step + 1e-9) + 1 : ceil(amount / step - 1e-9) - 1
+        return (multiple * step * 1000).rounded() / 1000
+    }
+
     /// Sinnvolle Obergrenze für die Mengeneingabe.
     static func upperBound(for unit: String) -> Double {
         switch unit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {

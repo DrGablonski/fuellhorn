@@ -26,6 +26,55 @@ final class StoreTests: StoreTestCase {
         Calendar.current.date(byAdding: .day, value: offset, to: .now) ?? .now
     }
 
+    // MARK: - Gemeinsame Artikeleingabe
+
+    func testQuickAddRespectsAliasFilterAndDestination() throws {
+        let context = makeContext()
+        SeedData.seedIfNeeded(context: context)
+        let milk = try XCTUnwrap(Catalog.autocomplete("vollmilch", context: context, limit: 1).first)
+        XCTAssertEqual(milk.name, "Milch")
+        XCTAssertTrue(QuickAddDestination.shoppingList.add(name: " Vollmilch ", context: context))
+        XCTAssertEqual(shopping(context).first?.unit, "Flasche")
+        XCTAssertTrue(purchases(context).isEmpty)
+
+        let target = QuickAddDestination.inventory(zone: .freezer)
+        XCTAssertTrue(target.add(name: milk.name, selected: milk, context: context))
+        XCTAssertTrue(target.add(name: "Milch", context: context))
+        let entry = try XCTUnwrap(inventory(context).first)
+        XCTAssertEqual(entry.zone, ZoneManager.shared.resolve(.freezer))
+        XCTAssertEqual(entry.amount, 2)
+        XCTAssertEqual(entry.unit, "Flasche")
+        XCTAssertEqual(milk.preferredZone, .fridge)
+        XCTAssertEqual(purchases(context).count, 2)
+        XCTAssertEqual(shopping(context).first?.amount, 1)
+    }
+
+    func testQuickAddRemembersNewUnitAndIgnoresBlankInput() throws {
+        let context = makeContext()
+        let list = QuickAddDestination.shoppingList
+        XCTAssertFalse(list.add(name: "   ", context: context))
+        XCTAssertEqual(try context.fetchCount(FetchDescriptor<Item>()), 0)
+        XCTAssertTrue(list.add(name: "Kakaopulver", unit: "g", context: context))
+        XCTAssertTrue(list.add(name: "kakaopulver", context: context))
+        XCTAssertEqual(shopping(context).count, 1)
+        XCTAssertEqual(shopping(context).first?.amount, 100)
+        XCTAssertEqual(shopping(context).first?.unit, "g")
+    }
+
+    func testQuickAddDetailsOverrideFilterAndKeepBestBefore() throws {
+        let context = makeContext()
+        let target = QuickAddDestination.inventory(zone: .pantry)
+        let date = days(7)
+        XCTAssertTrue(target.add(name: "Testmilch", unit: "L", amount: 1.5,
+                                 zone: .fridge, bestBefore: date, context: context))
+        let entry = try XCTUnwrap(inventory(context).first)
+        XCTAssertEqual(entry.zone, .fridge)
+        XCTAssertEqual(entry.item?.preferredZone, .fridge)
+        XCTAssertEqual(entry.bestBefore, date)
+        XCTAssertEqual(entry.amount, 1.5)
+        XCTAssertEqual(purchases(context).count, 1)
+    }
+
     // MARK: - Stock.add
 
     func testAddTwiceMergesIntoOneEntry() {

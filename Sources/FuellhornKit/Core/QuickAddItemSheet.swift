@@ -1,14 +1,7 @@
 import SwiftUI
 import SwiftData
 
-/// Das zentrale "Was brauchst du?"-Blatt: ein Textfeld mit Autovervollständigung,
-/// dann Menge/Einheit/Zone und unten der Ziel-Knopf (Lager oder Einkaufsliste).
-/// Nutzung:
-///   .sheet(isPresented: $showAdd) {
-///       QuickAddItemSheet(destination: .inventory(zone: .fridge))
-///       // bzw. QuickAddItemSheet(destination: .shoppingList)
-///   }
-/// ⚠️ Stabile API – Signaturen nicht ändern.
+/// Details für die gemeinsame Eingabezeile. Abbrechen lässt den Entwurf in der Zeile stehen.
 struct QuickAddItemSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var context
@@ -18,31 +11,33 @@ struct QuickAddItemSheet: View {
     @State private var query = ""
     @State private var matches: [Item] = []
     @State private var selected: Item?
-    @State private var amount: Double = 1
-    @State private var unit = "Stück"
-    /// Ziel-Lagerort. Mit aktivem Zonen-Filter im Vorrat damit vorbelegt –
-    /// danach gilt, was im Picker steht.
-    @State private var zone: Zone
+    @State private var chosenAmount: Double?
+    @State private var chosenUnit: String?
+    @State private var chosenZone: Zone?
+    private let onAdded: (Zone) -> Void
+
+    private var amount: Double { chosenAmount ?? max(1, UnitPresets.step(for: unit)) }
+    private var unit: String { chosenUnit ?? selected?.defaultUnit ?? "Stück" }
+    private var zone: Zone { chosenZone ?? destination.storageZone(for: selected) }
+
     @State private var hasBestBefore = false
     @State private var bestBefore = Calendar.current.date(byAdding: .day, value: 7, to: .now) ?? .now
     @FocusState private var nameFocused: Bool
 
     init(destination: QuickAddDestination) {
+        self.init(destination: destination, name: "", initialUnit: nil) { _ in }
+    }
+
+    init(destination: QuickAddDestination, name: String, initialUnit: String?, onAdded: @escaping (Zone) -> Void) {
         self.destination = destination
-        var initial = Zone.pantry
-        if case .inventory(let fixed?) = destination { initial = fixed }
-        _zone = State(initialValue: ZoneManager.shared.resolve(initial))
+        _query = State(initialValue: name)
+        _chosenUnit = State(initialValue: initialUnit)
+        self.onAdded = onAdded
     }
 
     private var isInventory: Bool {
         if case .inventory = destination { return true }
         return false
-    }
-
-    /// Im Vorrat gewählter Zonen-Filter (nil = „Alle“ bzw. Einkaufsliste).
-    private var fixedZone: Zone? {
-        if case .inventory(let fixed) = destination { return fixed }
-        return nil
     }
 
     private var trimmedQuery: String {
@@ -59,22 +54,16 @@ struct QuickAddItemSheet: View {
                         .focused($nameFocused)
                         .submitLabel(.done)
                         .accessibilityIdentifier("quickAdd.name")
-                        .onChange(of: query) { _, new in
-                            // Text wurde gerade durch Antippen eines Vorschlags gesetzt:
-                            // Auswahl behalten, nicht sofort wieder abwählen.
+                        .onChange(of: query, initial: true) { _, new in
                             if let selected, selected.name == new { return }
-                            selected = nil
                             matches = Catalog.autocomplete(new, context: context)
+                            selected = matches.first { Catalog.matchesExactly($0, query: new) }
                         }
-                    if let selected {
-                        LabeledContent("Artikel", value: selected.name)
-                    } else if !trimmedQuery.isEmpty {
-                        Text("Neuer Artikel: „\(trimmedQuery)“")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                    if let selected, selected.name.lowercased() != trimmedQuery.lowercased() {
+                        LabeledContent("Im Katalog", value: selected.name)
                     }
                 } header: {
-                    Text("Was?")
+                    Text("Artikel")
                 }
 
                 if !matches.isEmpty && selected == nil {
@@ -99,20 +88,20 @@ struct QuickAddItemSheet: View {
                 }
 
                 Section("Menge") {
-                    AmountStepper(amount: $amount, unit: unit)
-                    UnitPicker(selection: $unit)
+                    AmountStepper(amount: Binding(get: { amount }, set: { chosenAmount = $0 }), unit: unit)
+                    UnitPicker(selection: Binding(get: { unit }, set: { chosenUnit = $0 }))
                 }
 
                 if isInventory {
                     Section("Lagerort") {
-                        Picker("Zone", selection: $zone) {
+                        Picker("Zone", selection: Binding(get: { zone }, set: { chosenZone = $0 })) {
                             ForEach(ZoneManager.shared.visibleZones) { zone in
                                 Label(zone.displayName, systemImage: zone.symbol).tag(zone)
                             }
                         }
-                        .pickerStyle(.inline)
-                        .labelsHidden()
-
+                        .pickerStyle(.menu)
+                    }
+                    Section {
                         Toggle("Haltbarkeitsdatum", isOn: $hasBestBefore)
                         if hasBestBefore {
                             DatePicker("MHD", selection: $bestBefore, displayedComponents: .date)
@@ -121,8 +110,9 @@ struct QuickAddItemSheet: View {
                 }
             }
             .onChange(of: unit) { _, newUnit in
-                // Neue Einheit, neue Schrittweite: 1 → 50 g, 500 → 99 Stück.
-                amount = AmountStepper.clamped(amount, unit: newUnit)
+                if let chosenAmount {
+                    self.chosenAmount = AmountStepper.clamped(chosenAmount, unit: newUnit)
+                }
             }
             .navigationTitle(isInventory ? "In den Vorrat" : "Auf die Einkaufsliste")
             .fhTitleMode(.inline)
@@ -132,13 +122,13 @@ struct QuickAddItemSheet: View {
                         .accessibilityIdentifier("quickAdd.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(isInventory ? "Hinzufügen" : "Auf die Liste") { commit() }
+                    Button("Hinzufügen") { commit() }
                         .fontWeight(.semibold)
                         .disabled(!canCommit)
                         .accessibilityIdentifier("quickAdd.commit")
                 }
             }
-            .onAppear { nameFocused = true }
+            .onAppear { nameFocused = trimmedQuery.isEmpty }
         }
     }
 
@@ -147,36 +137,18 @@ struct QuickAddItemSheet: View {
         // erkennt so die programmatische Änderung.
         selected = item
         query = item.name
-        unit = item.defaultUnit
-        // Ein aktiver Zonen-Filter hat Vorrang vor der Lieblingszone des Artikels.
-        if fixedZone == nil {
-            zone = ZoneManager.shared.resolve(item.preferredZone)
-        }
+        nameFocused = false
         matches = []
     }
 
     private func commit() {
         guard canCommit else { return }
-        let item: Item
-        if let selected {
-            item = selected
-        } else {
-            item = Catalog.findOrCreateItem(named: trimmedQuery, unit: unit, zone: zone, context: context)
-        }
-        switch destination {
-        case .inventory:
-            _ = Stock.add(
-                item: item,
-                amount: amount,
-                unit: unit,
-                zone: zone,
-                bestBefore: hasBestBefore ? bestBefore : nil,
-                recordPurchase: true,
-                context: context
-            )
-        case .shoppingList:
-            _ = ListOps.add(item: item, amount: amount, unit: unit, context: context)
-        }
+        let target = zone
+        guard destination.add(
+            name: trimmedQuery, selected: selected, unit: unit, amount: amount,
+            zone: target, bestBefore: hasBestBefore ? bestBefore : nil, context: context
+        ) else { return }
+        onAdded(target)
         dismiss()
     }
 }

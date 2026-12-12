@@ -7,6 +7,9 @@ struct SettingsView: View {
     @ObservedObject private var zoneManager = ZoneManager.shared
     @AppStorage("fhOnboarded") private var onboarded = false
 
+    @Query(filter: #Predicate<Item> { $0.isMuted }, sort: \Item.name)
+    private var mutedItems: [Item]
+
     @State private var showDeleteConfirm = false
     @State private var showDeleteError = false
 
@@ -29,11 +32,31 @@ struct SettingsView: View {
                                 .foregroundStyle(FH.zoneColor(zone))
                         }
                     }
+                    .disabled(zoneManager.isVisible(zone) && zoneManager.visibleZones.count == 1)
                 }
             } header: {
                 Text("Sichtbare Lagerorte")
             } footer: {
-                Text("Ausgeblendete Orte erscheinen überall in der App nicht mehr.")
+                Text("Mindestens ein Lagerort bleibt sichtbar. Ausgeblendete Orte fehlen im Vorrat. Auf der Einkaufsliste findest du ihre Artikel unter „Weitere“.")
+            }
+
+            if !mutedItems.isEmpty {
+                Section("Ausgeblendete Vorschläge") {
+                    ForEach(mutedItems) { item in
+                        Button {
+                            item.isMuted = false
+                            context.fhSave()
+                        } label: {
+                            HStack {
+                                Text(item.name).foregroundStyle(.primary)
+                                Spacer()
+                                Text("Wieder anzeigen")
+                            }
+                        }
+                        .accessibilityLabel("\(item.name) wieder vorschlagen")
+                        .accessibilityIdentifier("settings.unmute.\(item.name)")
+                    }
+                }
             }
 
             Section("Daten") {
@@ -44,15 +67,14 @@ struct SettingsView: View {
         }
         .navigationTitle("Einstellungen")
         .fhTitleMode(.inline)
-        .confirmationDialog(
+        .alert(
             "Wirklich alles löschen?",
-            isPresented: $showDeleteConfirm,
-            titleVisibility: .visible
+            isPresented: $showDeleteConfirm
         ) {
             Button("Alle Daten löschen", role: .destructive) { deleteEverything() }
             Button("Abbrechen", role: .cancel) {}
         } message: {
-            Text("Vorrat, Einkaufsliste, Kaufhistorie und eigene Artikel werden gelöscht. Der Artikel-Katalog wird auf den Grundstand zurückgesetzt und alle Lagerorte werden wieder eingeblendet.")
+            Text("Vorrat, Einkaufsliste, Kaufhistorie und eigene Artikel werden gelöscht. Der Artikel-Katalog wird auf den Grundstand zurückgesetzt und alle Lagerorte werden wieder eingeblendet. Danach siehst du die Begrüßung.")
         }
         .alert(
             "Das hat nicht geklappt",

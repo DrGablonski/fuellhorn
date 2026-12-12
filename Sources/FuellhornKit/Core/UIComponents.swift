@@ -17,6 +17,22 @@ struct EmptyStateView: View {
     var action: (() -> Void)? = nil
 
     var body: some View {
+        // ViewThatFits statt GeometryReader-Mindesthöhe: Die Höhe hängt nicht von der
+        // eigenen Scrollfläche ab, sonst schaukelt sich das mit dem großen Titel auf.
+        ViewThatFits(in: .vertical) {
+            message
+                .padding(.horizontal, FH.pad)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ScrollView {
+                message
+                    .padding(.horizontal, FH.pad)
+            }
+            .scrollDismissesKeyboard(.interactively)
+        }
+        .background(Color.fhGroupedBackground)
+    }
+
+    private var message: some View {
         VStack(spacing: FH.padSM + 2) {
             Image(systemName: symbol)
                 .font(.system(size: 44))
@@ -52,10 +68,12 @@ struct ZoneBadge: View {
     var body: some View {
         HStack(spacing: 3) {
             Image(systemName: zone.symbol)
-            if showName { Text(zone.displayName) }
+                .foregroundStyle(FH.zoneColor(zone))
+            if showName { Text(zone.displayName).foregroundStyle(.primary) }
         }
         .font(.caption.weight(.medium))
-        .foregroundStyle(FH.zoneColor(zone))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(zone.displayName)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
         .background(FH.zoneColorSoft(zone), in: Capsule())
@@ -90,6 +108,8 @@ struct AmountStepper: View {
             Button(action: decrement) {
                 Image(systemName: "minus.circle.fill")
                     .font(.system(size: 30))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                     .opacity(canDecrease ? 1 : 0.35)
             }
             .buttonStyle(.fhPressable)
@@ -105,6 +125,8 @@ struct AmountStepper: View {
             Button(action: increment) {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: 30))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                     .opacity(canIncrease ? 1 : 0.35)
             }
             .buttonStyle(.fhPressable)
@@ -117,19 +139,12 @@ struct AmountStepper: View {
 
     /// Springt auf das nächstkleinere Vielfache der Schrittweite (75 g → 50 g).
     private func decrement() {
-        let s = effectiveStep
-        let snapped = (ceil(amount / s - 1e-9) - 1) * s
-        amount = max(lowerBound, AmountStepper.rounded(snapped))
+        amount = max(lowerBound, UnitPresets.stepped(amount, step: effectiveStep, increasing: false))
     }
 
-    /// Springt auf das nächstgrößere Vielfache der Schrittweite (1 g → 50 g).
     private func increment() {
-        let s = effectiveStep
-        let snapped = (floor(amount / s + 1e-9) + 1) * s
-        amount = min(upperBound, AmountStepper.rounded(snapped))
+        amount = min(upperBound, UnitPresets.stepped(amount, step: effectiveStep, increasing: true))
     }
-
-    private static func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
 
     private static func resolvedStep(for unit: String, override: Double?) -> Double {
         let s = override ?? UnitPresets.step(for: unit)
@@ -181,35 +196,4 @@ extension PersistentModel {
     /// `false`, sobald das Objekt gelöscht ist bzw. keinem Kontext mehr gehört.
     /// Views lesen von solchen Objekten keine Eigenschaften mehr (Absturzgefahr).
     var fhIsAlive: Bool { !isDeleted && modelContext != nil }
-}
-
-// MARK: - Schwebender Hinzufügen-Knopf
-
-/// runder "+"-Knopf unten rechts (Overlay) – ersetzt auf Tab-Seiten
-/// den früheren Plus-Knopf in der oberen Toolbar.
-struct FabButton: View {
-    var accessibilityLabel: String
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "plus")
-                .font(.system(size: 24, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: FH.fabSize, height: FH.fabSize)
-                .background(FH.accent, in: Circle())
-                .shadow(color: .black.opacity(0.25), radius: 6, y: 3)
-        }
-        .buttonStyle(.fhPressable)
-        .accessibilityLabel(accessibilityLabel)
-    }
-}
-
-// MARK: - Schnellzugriff-Fabrik
-
-/// Erzeugt das zentrale "Was brauchst du?"-Blatt.
-/// Destination bestimmt, ob der neue Artikel ins Lager oder auf die Liste wandert.
-enum QuickAddDestination: Equatable {
-    case inventory(zone: Zone?)
-    case shoppingList
 }

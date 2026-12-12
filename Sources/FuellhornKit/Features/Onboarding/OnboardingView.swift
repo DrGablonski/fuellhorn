@@ -20,7 +20,7 @@ struct OnboardingView: View {
                     symbol: "basket.fill",
                     color: FH.accent,
                     title: "Füllhorn – Einkaufen und Vorrat im Blick",
-                    text: "Alles, was du brauchst, an einem Ort."
+                    text: "In „Vorrat“ und „Liste“ kannst du unten direkt Artikel eintippen."
                 )
                 .tag(0)
 
@@ -28,7 +28,7 @@ struct OnboardingView: View {
                     symbol: "lightbulb.fill",
                     color: FH.warning,
                     title: "Die App denkt mit",
-                    text: "Sie merkt sich, wie oft du was kaufst, und erinnert dich rechtzeitig."
+                    text: "Unter „Vorschläge“ siehst du, was du bald wieder brauchen könntest."
                 )
                 .tag(1)
 
@@ -36,7 +36,7 @@ struct OnboardingView: View {
                     symbol: "clock.badge.exclamationmark",
                     color: FH.danger,
                     title: "Ablauf im Blick",
-                    text: "Sie warnt dich, bevor etwas verdirbt."
+                    text: "Tippe im Vorrat auf das Reglersymbol, um ein Haltbarkeitsdatum einzutragen."
                 )
                 .tag(2)
             }
@@ -117,8 +117,17 @@ private struct OnboardSlide: View {
     var text: String
 
     var body: some View {
+        GeometryReader { proxy in
+            ScrollView {
+                slide
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    private var slide: some View {
         VStack(spacing: FH.pad * 1.5) {
-            Spacer()
             ZStack {
                 Circle()
                     .fill(color.opacity(0.12))
@@ -136,8 +145,6 @@ private struct OnboardSlide: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, FH.pad)
-            Spacer()
-            Spacer()
         }
     }
 }

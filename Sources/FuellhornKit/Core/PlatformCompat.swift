@@ -11,33 +11,12 @@ import AppKit
 // Einige Helfer sind dort bewusst No-ops (z. B. fhTitleMode, fhPageStyle) –
 // UI-Verhalten wird auf macOS nicht abgebildet, nur kompilierbar gehalten.
 
-extension ToolbarItemPlacement {
-    /// Toolbar-Platzierung rechts/links: auf iOS die Top-Bar-Plätze, auf macOS automatisch.
-    #if canImport(UIKit)
-    static let fhTrailing = ToolbarItemPlacement.topBarTrailing
-    static let fhLeading = ToolbarItemPlacement.topBarLeading
-    #else
-    static let fhTrailing = ToolbarItemPlacement.automatic
-    static let fhLeading = ToolbarItemPlacement.automatic
-    #endif
-}
-
 extension View {
     /// Gruppenloser Listenstil: auf iOS inset-grouped, auf macOS Inset.
     #if canImport(UIKit)
     func fhInsetStyle() -> some View { self.listStyle(.insetGrouped) }
     #else
     func fhInsetStyle() -> some View { self.listStyle(.inset) }
-    #endif
-
-    /// Freiraum am Listenende, damit die letzte Zeile unter einem schwebenden
-    /// Knopf hervorquillt: auf iOS echte Scroll-Ränder, auf macOS wirkungslos.
-    #if canImport(UIKit)
-    func fhBottomScrollInset(_ inset: CGFloat) -> some View {
-        contentMargins(.bottom, inset, for: .scrollContent)
-    }
-    #else
-    func fhBottomScrollInset(_ inset: CGFloat) -> some View { self }
     #endif
 
     /// Navigations-Titelgröße: auf iOS echte Einstellung, auf macOS wirkungslos.

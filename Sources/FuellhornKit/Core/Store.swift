@@ -68,6 +68,7 @@ enum Catalog {
         zone: Zone? = nil,
         symbol: String? = nil,
         isStaple: Bool = false,
+        saveImmediately: Bool = true,
         context: ModelContext
     ) -> Item {
         // Ersatzname VOR der Suche einsetzen: sonst würde ein leerer Name nichts finden,
@@ -75,11 +76,10 @@ enum Catalog {
         // bestehenden gleichnamigen Artikel überschreiben (Upsert).
         let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmed.isEmpty ? "Neuer Artikel" : trimmed
-        let lowered = name.lowercased()
         let all: [Item]
         do { all = try context.fetch(FetchDescriptor<Item>()) } catch { all = [] }
         if let found = all.first(where: { item in
-            item.name.lowercased() == lowered || item.aliases.contains { $0.lowercased() == lowered }
+            matchesExactly(item, query: name)
         }) {
             return found
         }
@@ -91,23 +91,28 @@ enum Catalog {
             isStaple: isStaple
         )
         context.insert(item)
-        context.fhSave()
+        // Bei der Schnelleingabe übernimmt der erste Eintrag den gemeinsamen Save.
+        if saveImmediately { context.fhSave() }
         return item
     }
 
-    /// Vorschläge für die Schnelleingabe: Name oder Alias beginnt mit der Eingabe.
+    static func matchesExactly(_ item: Item, query: String) -> Bool {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return item.name.lowercased() == q || item.aliases.contains { $0.lowercased() == q }
+    }
+
+    /// Exakte Namen und Aliase bleiben auch bei begrenzter Trefferzahl sichtbar.
     static func autocomplete(_ query: String, context: ModelContext, limit: Int = 8) -> [Item] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard q.count >= 1 else { return [] }
         let all: [Item]
         do { all = try context.fetch(FetchDescriptor<Item>()) } catch { return [] }
-        let starts = all.filter { $0.name.lowercased().hasPrefix(q) }
-        let contains = all.filter { item in
-            !item.name.lowercased().hasPrefix(q)
-                && (item.name.lowercased().contains(q)
-                    || item.aliases.contains { $0.lowercased().contains(q) })
-        }
-        let sorted = (starts + contains).sorted {
+        let sorted = all.filter { item in
+            item.name.lowercased().contains(q) || item.aliases.contains { $0.lowercased().contains(q) }
+        }.sorted {
+            let lhs = matchesExactly($0, query: q)
+            let rhs = matchesExactly($1, query: q)
+            if lhs != rhs { return lhs }
             if $0.isStaple != $1.isStaple { return $0.isStaple }
             return $0.name < $1.name
         }
@@ -331,7 +336,7 @@ enum ListOps {
         context.fhSave()
     }
 
-    /// "Ins Lager": gekauftes/listiges Item wandert mit Menge/Einheit in den Vorrat
+    /// "In den Vorrat": Artikel wandert mit Menge und Einheit in den Vorrat
     /// und wird in der Kaufhistorie vermerkt; der Listeneintrag verschwindet.
     /// Atomar: genau EIN Save. Zielzone = `zone` oder die (sichtbare) Lieblingszone des Artikels.
     /// Menge <= 0 oder Eintrag ohne Artikel → Listeneintrag wird nur gelöscht.
@@ -352,7 +357,12 @@ enum ListOps {
     }
 
     static func remove(_ entry: ShoppingEntry, context: ModelContext) {
-        context.delete(entry)
+        removeAll([entry], context: context)
+    }
+
+    /// Die ganze Auswahl gemeinsam speichern, damit bei Fehlern keine Teillöschung bleibt.
+    static func removeAll(_ entries: [ShoppingEntry], context: ModelContext) {
+        for entry in entries { context.delete(entry) }
         context.fhSave()
     }
 }

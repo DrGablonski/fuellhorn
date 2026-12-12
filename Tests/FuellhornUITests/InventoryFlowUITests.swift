@@ -5,13 +5,36 @@ final class InventoryFlowUITests: FuellhornUITestCase {
     private let itemName = "Testkekse"
 
     @MainActor
+    func testDirekteEingabeMitLagerortUndVorschlag() {
+        let app = launchApp()
+        tap(app.buttons["inventory.filter.fridge"], "Kühlschrank")
+        let input = app.textFields["inventory.input"]
+        tap(input, "Eingabezeile")
+        input.typeText("Reis\n")
+        let row = app.buttons["inventory.row.Reis"]
+        XCTAssertTrue(row.waitForExistence(timeout: timeout))
+        XCTAssertTrue(row.label.contains("1 Packung"))
+        // Der aktive Filter hat Vorrang vor der Speisekammer. Der Fokus bleibt erhalten.
+        input.typeText("Rei")
+        tap(app.buttons["quickAdd.suggestion.Reis"], "Vorschlag Reis")
+        waitFor(row, "label CONTAINS %@", "2 Packung", description: "Vorschlag wurde nicht ergänzt")
+        input.typeText("\n")
+        attachScreenshot("Vorrat mit Eingabezeile", of: app)
+        tap(app.buttons["inventory.decrease.Reis"], "Eine Packung weniger")
+        waitFor(row, "label CONTAINS %@", "1 Packung", description: "Menge nicht reduziert")
+        tap(app.buttons["inventory.decrease.Reis"], "Letzte Packung")
+        tap(app.buttons["Abbrechen"], "Entfernen abbrechen")
+        XCTAssertTrue(row.exists)
+    }
+
+    @MainActor
     func testArtikelAnlegenAendernUndLoeschen() {
         let app = launchApp()
         XCTAssertTrue(app.navigationBars["Vorrat"].waitForExistence(timeout: timeout))
         XCTAssertTrue(app.staticTexts["Noch nichts im Vorrat"].waitForExistence(timeout: timeout))
 
-        // Anlegen über den schwebenden Knopf.
-        tap(app.buttons["inventory.add"], "Hinzufügen-Knopf")
+        // Anlegen über die Artikeldetails der Eingabezeile.
+        tap(app.buttons["quickAdd.details"], "Artikeldetails")
         let name = app.textFields["quickAdd.name"]
         tap(name, "Namensfeld")
         name.typeText(itemName)

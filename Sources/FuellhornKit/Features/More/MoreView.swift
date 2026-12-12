@@ -63,6 +63,7 @@ struct MoreView: View {
                         Label("Begrüßung nochmal zeigen", systemImage: "hand.wave.fill")
                             .foregroundStyle(.primary)
                     }
+                    .accessibilityIdentifier("more.onboarding")
                 }
 
                 Section("Über Füllhorn") {
